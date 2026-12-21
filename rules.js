@@ -14,6 +14,10 @@ export const isInput = q => Object.hasOwn(INPUTS, q.type);
 export const isCourse = def => def.design?.look === 'course';
 /** Nothing to answer, so it is watched and finished, not submitted and reviewed. */
 export const watchOnly = def => !def.sections.some(s => s.questions.some(isInput));
+/** A choice question that checks what was learned: only its right answers let someone go on. */
+export const graded = q => CHOICES.includes(q.type) && q.correct?.length > 0;
+/** What clients receive: which questions are checked, never the right answers. */
+export const publicDef = def => ({ ...def, sections: def.sections.map(s => ({ ...s, questions: s.questions.map(({ correct, ...q }) => correct?.length ? { ...q, checked: true } : q) })) });
 export const answered = v => Array.isArray(v) ? v.length > 0 : v != null && String(v).trim() !== '';
 export const otherKey = name => name + '__other';
 export const letter = i => i < 26 ? String.fromCharCode(65 + i) : String(i + 1);
@@ -86,6 +90,7 @@ const isLink = v => { try { return ['http:', 'https:'].includes(new URL(v).proto
 export function checkAnswer(q, data) {
   const v = data[q.name];
   if (!answered(v)) return q.required ? t('This one is required.') : '';
+  if (graded(q)) { const given = [].concat(v); if (given.length !== q.correct.length || !q.correct.every(x => given.includes(x))) return t('Not the right answer yet. Go through the lesson again, then try once more.'); }
   if (q.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())) return t('Enter an email like name@example.com.');
   if (q.type === 'tel' && (v.match(/\d/g) ?? []).length < 7) return t('Enter a full phone number.');
   if (q.type === 'url' && !isLink(v)) return t('Enter a full link starting with https://');
@@ -163,6 +168,8 @@ export function checkDef(def) {
       if (!/^[a-z]\w*$/i.test(q.name ?? '') || q.name.endsWith('__other') || q.name in {}) out.push(`${at} has an invalid field name.`);
       if (seen.has(q.name)) out.push(`${at} reuses the field name "${q.name}", so answers would overwrite each other.`);
       if (CHOICES.includes(q.type) && !(Array.isArray(q.options) && q.options.length)) out.push(`${at} needs options.`);
+      else if (graded(q) && !q.correct.every(x => q.options.includes(x))) out.push(`The right answer of ${at} is not one of its options.`);
+      else if (graded(q) && q.type !== 'checkbox' && q.correct.length > 1) out.push(`${at} lets people pick one option, so it can have only one right answer.`);
       if (q.type === 'widget' && !q.widget) out.push(`A saved widget in ${s.title} has not been chosen.`);
       condition(q.showIf, at);
       seen.set(q.name, q);

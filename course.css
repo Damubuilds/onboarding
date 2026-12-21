@@ -43,3 +43,5 @@ html[data-look=course] body { font-size: 18px; background: var(--pageimage, none
 @media (max-width: 620px) { .course { padding: 14px 14px 60px; gap: 14px; } .course > main, .course > aside { gap: 14px; } .hero { padding: 18px; } .play { width: 68px; height: 68px; } .cpanel { padding: 18px 16px; } }
 @media print { [data-look=course] { color-scheme: light; --ink: #111; --muted: #444; --line: #ccc; --card: #fff; } html[data-look=course] body { background: #fff; } .stage, .hero, .strip, .course > aside, .ctabs, .cpanel { display: none; } .course { display: block; } }
 [data-look=course] .notice.bad { background: var(--card); }
+
+[data-look=course] .asks { margin-bottom: 18px; } [data-look=course] .asks h2 { margin: 0 0 4px; font-size: 1.25rem; }

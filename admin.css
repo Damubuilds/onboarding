@@ -96,3 +96,10 @@ th button { padding: 0; border: 0; background: none; font-weight: 600; } th butt
 @media (max-width: 1000px) { .inbox { grid-template-columns: minmax(0, 1fr); } .inbox.reading > .panel:first-child, .inbox:not(.reading) > .panel:last-child { display: none; } .backto { display: inline-flex; } .threads, .inbox .msgs { max-height: none; } }
 
 .cardcover { display: block; height: 130px; margin: -18px -18px 4px; border-radius: 6px 6px 0 0; background: #14241b center / cover; } .sections .modname { margin: 12px 9px 4px; font-size: 13px; font-weight: 600; color: var(--muted); } .canvas[data-look=course] :is(.hero, .cpanel) { margin-bottom: 14px; } .canvas .course { padding: 0; grid-template-columns: minmax(0, 1fr); } .onlyanswered .lessons { margin-bottom: 0; }
+
+.sheetfile { padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; } .sheetfile h3 { margin: 0 0 6px; overflow-wrap: anywhere; } .sheetlist { margin: 10px 0; padding-left: 22px; max-height: 260px; overflow: auto; } .sheetlist li { padding: 3px 0; } .sheetlist small, .pickone small { display: block; color: var(--muted); font-weight: 400; }
+.pickone { margin: 0; padding: 0; border: 0; display: grid; gap: 8px; } .pickone legend { font-weight: 600; margin-bottom: 8px; }
+.asked { display: grid; gap: 6px; } .asked button { text-align: left; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: none; color: inherit; cursor: pointer; } .asked button:hover { border-color: var(--ink); } .asked small { display: block; color: var(--muted); }
+.toast progress { display: block; width: 100%; margin-top: 8px; accent-color: var(--primary); }
+.builder .bar > :last-child { margin-left: auto; }
+.dotted { margin: 0; padding-left: 20px; list-style: disc; } .dotted li { padding: 2px 0; }

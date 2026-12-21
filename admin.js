@@ -2,8 +2,8 @@ import { h, api as call, toast, dialog, confirmBox, copy, size, when, dates, saf
 import { API, ROOT, page } from './site.js';
 
 if (top !== self) throw new Error('The admin only opens as its own page.'); // nobody can frame it and trick a click
-import { STATUS, answers, letter, watchOnly } from './rules.js';
-import { lessonOf, coverOf } from './blocks.js';
+import { STATUS, INPUTS, BLOCKS, answers, letter, watchOnly, isInput } from './rules.js';
+import { lessonOf, coverOf, applySettings } from './blocks.js';
 import { lessonsPanel } from './course.js';
 import { timeline, bars } from './charts.js';
 import { builder } from './builder.js';
@@ -58,7 +58,22 @@ export const empty = (text, action) => h('div.empty', null, h('p', null, text), 
 export const table = (heads, rows, none) => rows.length ? h('div.tablewrap', null, h('table', null, h('thead', null, h('tr', null, heads.map(x => h(x.startsWith('#') ? 'th.num' : 'th', null, x.replace('#', ''))))), h('tbody', null, rows))) : h('div.panel', null, none);
 const feed = (events, named) => events.length ? h('ul.feed', null, events.map(e => h(`li.${e.kind}`, null, h('small', null, [named && who(e), { agency: 'You wrote', client: 'Client wrote' }[e.kind], when(e.at)].filter(Boolean).join(', ')), named && e.response_id ? h('a', { href: '#/submission/' + e.response_id }, e.text) : e.text))) : h('p.muted', null, 'Nothing yet.');
 export function pickFile(accept, fn, multiple) { const i = h('input', { type: 'file', accept, multiple, onchange: act(() => fn([...i.files])) }); i.click(); }
-export const upload = async file => '/files/' + (await api('POST', 'files', null, file)).id;
+/** Sends a file and returns its id. Bigger ones go in parts with their progress on screen; a part that fails is sent again. */
+let sending = 0;
+addEventListener('beforeunload', e => { if (sending) e.preventDefault(); });
+export async function sendUp(file) {
+  if (file.size <= 8 * 1048576) return (await api('POST', 'files', null, file)).id;
+  const { id, part } = await api('POST', 'files/big', { name: file.name, size: file.size }), n = Math.ceil(file.size / part), bar = h('progress', { value: 0, max: n, 'aria-label': `Uploading ${file.name}` }), note = toast(`Uploading ${file.name}, ${size(file.size)}. Keep this page open.`, false, true);
+  note.append(bar); sending++;
+  try {
+    for (let i = 0; i < n; i++) for (let tries = 1; ; tries++) {
+      try { await api('PUT', `files/${id}/parts/${i}`, null, Object.assign(file.slice(i * part, (i + 1) * part), { name: file.name })); bar.value = i + 1; break; }
+      catch (e) { if (tries === 5 || [401, 404, 409].includes(e.status)) throw e; await new Promise(r => setTimeout(r, tries * 2000)); }
+    }
+  } finally { sending--; note.remove(); }
+  return id;
+}
+export const upload = async file => '/files/' + await sendUp(file);
 
 /** A table that sorts by its headings and shows 50 rows at a time. columns: [heading, cell, sort value?] */
 export function grid(columns, rows, none, picked) {
@@ -141,7 +156,7 @@ function signIn(problem = '') {
     h('button.btn.quiet', { type: 'button', onclick: act(async () => { if (!email.value.includes('@')) { email.focus(); throw new Error('Type your email first.'); } await call('POST', '/api/login/link', { email: email.value }); toast('If that email has an account, a sign-in link is on its way.'); }) }, 'Email me a sign-in link'), h('p.muted', null, 'Are you a client? ', h('a', { href: page('portal') }, 'Go to the client portal'))));
   email.focus();
 }
-const help = () => dialog('Help', h('div.stack', null, [['Send a form to a client', 'Press Create, then Invite a client. Choose only the sections they need, and send the private link.'], ['Change a form', 'Open it in the Form Builder. Edits save on their own but clients see them only after you press Publish.'], ['Make a video or picture guide', 'Open Guides, press New guide, then Add videos or pictures. Set the module, length and cover, publish, and press Send to a client. You see which lessons each client finished.'], ['Ask for corrections', 'Open the submission, set the status to Changes requested and write what is missing. The form reopens for the client.'], ['Get paid', 'Add your Stripe, PayPal, Zelle or bank details under Payments, then set an amount on the form under Finish.'], ['Send email', 'Set up Email Settings (SMTP) or Google Scripts. Without one of them you copy links and send them yourself.'], ['Talk to clients', 'Everything clients write lands in the Inbox. Press Forwarding there to get it by email too.'], ['Add video, banners or web pages', 'In the Form Builder use Content on the left, or Add content page. Portals and Custom Pages have the same blocks.']].map(([t, d]) => h('div', null, h('strong', null, t), h('p', null, d))), h('p.muted', null, 'In the builder: Ctrl+Z undoes, Ctrl+Shift+Z redoes.')));
+const help = () => dialog('Help', h('div.stack', null, [['Send a form to a client', 'Press Create, then Invite a client. Choose only the sections they need, and send the private link.'], ['Change a form', 'Open it in the Form Builder. Edits save on their own but clients see them only after you press Publish.'], ['Make a video or picture guide', 'Open Guides, press New guide, then Add videos or pictures. Set the module, length and cover, publish, and press Send to a client. You see which lessons each client finished.'], ['Upload questions from Excel', 'Under My Forms or Guides press From a spreadsheet, download the example, change it and upload it. To change an existing form in Excel, open it, press Export, edit the file, then press Upload a sheet.'], ['Check what clients learned', 'Open a lesson, add a choice question under the video and set its right answer. For videos you upload you can also ask that they are watched to the end.'], ['Ask for corrections', 'Open the submission, set the status to Changes requested and write what is missing. The form reopens for the client.'], ['Get paid', 'Add your Stripe, PayPal, Zelle or bank details under Payments, then set an amount on the form under Finish.'], ['Send email', 'Set up Email Settings (SMTP) or Google Scripts. Without one of them you copy links and send them yourself.'], ['Talk to clients', 'Everything clients write lands in the Inbox. Press Forwarding there to get it by email too.'], ['Add video, banners or web pages', 'In the Form Builder use Content on the left, or Add content page. Portals and Custom Pages have the same blocks.']].map(([t, d]) => h('div', null, h('strong', null, t), h('p', null, d))), h('p.muted', null, 'In the builder: Ctrl+Z undoes, Ctrl+Shift+Z redoes.')));
 
 async function bell(button) {
   const { events } = await api('GET', 'bell');
@@ -179,6 +194,7 @@ export function show(title, actions, ...body) {
 const q = (type, name, label, x) => ({ type, name, label, ...x });
 export const blank = (title = 'Untitled form', questions = []) => ({ title, description: '', sections: [{ id: 's1', title: 'Section one', description: '', questions }], design: { brand: settings.agency || 'YOUR BRAND', logo: settings.logo || '', primary: settings.primary || '#dc2626', background: '#f4f4f2', font: settings.font || 'Inter', width: 760, progress: 'bar', headerLinks: [], footer: '', footerLinks: [] }, finish: { title: 'Thank you', message: 'We will review your answers and reply on this page.', payLabel: '', payUrl: '', payInfo: '' } });
 const TEMPLATES = {
+  'Every question type': ['An example of each question, block and rule to copy from', () => ({ example: true, kind: 'form' })],
   'Client onboarding': ['The full 23-section questionnaire', () => ({ onboarding: true })],
   'Contact form': ['Name, email, message and source', () => ({ def: { ...blank('Contact form', [q('text', 'subject', 'What is this about?'), q('textarea', 'message', 'Message', { required: true }), q('select', 'source', 'How did you hear about us?', { options: ['Google Search', 'Social Media', 'Referral', 'Other'] })]), description: 'We would love to hear from you.' } })],
   'Booking request': ['Date, time, length and details', () => ({ def: blank('Booking request', [q('select', 'service', 'What would you like to book?', { required: true, options: ['Studio session', 'Consultation', 'Other'] }), q('date', 'booking_date', 'Preferred date', { required: true }), q('time', 'booking_time', 'Preferred time'), q('number', 'people', 'How many people?', { min: 1 }), q('textarea', 'details', 'Anything we should prepare?')]) })],
@@ -187,6 +203,7 @@ const TEMPLATES = {
 const slot = (id, module, title, description, type = 'video') => ({ id, module, title, description, questions: [q(type, 'c_' + id, '', type === 'note' ? { text: 'Write this lesson here.' } : { url: '' })] });
 const guide = (title, sections, extra) => { const d = blank(title); return { kind: 'guide', def: { ...d, course: { host: settings.agency || '' }, ...extra, sections, design: { ...d.design, look: 'course', primary: '#00d26a', background: '#0a0c0b', font: 'Rajdhani', width: 1000 }, finish: { ...d.finish, title: 'You finished this guide', message: 'Come back any time, everything stays open to watch again.' } } }; };
 const GUIDES = {
+  'Video course with questions': ['Four example lessons: videos, questions with right answers, a file and a picture', () => ({ example: true, kind: 'guide' })],
   'Blank guide': ['One empty video lesson', () => guide('Untitled guide', [slot('s1', 'Module 1', 'First lesson', '')])],
   'Onboarding guide outline': ['3 modules and 7 lessons to fill in', () => guide('Client onboarding guide', [slot('s1', 'Welcome', 'Meet the team', ''), slot('s2', 'Welcome', 'What happens in the first month', ''), slot('s3', 'How we work', 'How to reach us', '', 'note'), slot('s4', 'How we work', 'Giving feedback and approvals', ''), slot('s5', 'How we work', 'Sharing files with us', '', 'image'), slot('s6', 'Get set up', 'Giving us access to your accounts', ''), slot('s7', 'Get set up', 'Your first call', '')], { description: 'Everything you need to start working with us.' })],
 };
@@ -364,27 +381,46 @@ async function forms(_, kind) {
     !x.started && btn('Delete', () => sure('Delete this form?', `"${x.title}" will be deleted for good.`, 'Delete for good', async () => { await api('DELETE', 'forms/' + x.id); await again(); }), '.small.danger'));
   function draw() {
     const rows = fold.only(all).filter(x => x.title.toLowerCase().includes(q.value.toLowerCase()) && (state.value === 'archived' ? x.archived : !x.archived && (!state.value || (state.value === 'live') === x.version > 0))).sort((a, b) => sort.value === 'title' ? a.title.localeCompare(b.title) : sort.value === 'submitted' ? b.submitted - a.submitted : b.updated.localeCompare(a.updated));
-    out.replaceChildren(cards ? h('div.formcards', null, rows.map(x => h('article', { style: `--accent:${/^#[0-9a-f]{6}$/i.test(x.colour) ? x.colour : '#dc2626'}`, ...dragRow(fold, x) }, kind === 'guide' && h('a.cardcover', { href: '#/form/' + x.id, tabindex: '-1', 'aria-hidden': 'true', style: safeUrl(x.cover) ? `background-image:url("${safeUrl(x.cover).replace(/["\\]/g, encodeURIComponent)}")` : null }), h('div.row', null, fold.tick(x), label(x), x.kind === 'survey' && h('span.tag', null, 'Survey'), x.folder && h('span.tag', null, x.folder)), h('h2', null, h('a', { href: '#/form/' + x.id }, x.title)), h('p.muted', null, `/f/${x.slug}`), h('p', null, `${x.submitted} ${kind === 'guide' ? 'finished' : 'submitted'}, ${x.started} started, ${x.views} views`), h('small.muted', null, `${x.sections} ${kind === 'guide' ? 'lessons' : 'sections'}, edited ${when(x.updated)}`), tools(x))), h('button.add', { type: 'button', onclick: () => createNew(noun) }, `Create a new ${noun}`))
+    out.replaceChildren(cards ? h('div.formcards', null, rows.map(x => h('article', { style: `--accent:${/^#[0-9a-f]{6}$/i.test(x.colour) ? x.colour : '#dc2626'}`, ...dragRow(fold, x) }, kind === 'guide' && h('a.cardcover', { href: '#/form/' + x.id, tabindex: '-1', 'aria-hidden': 'true', style: safeUrl(x.cover) ? `background-image:url("${safeUrl(x.cover).replace(/["\\]/g, encodeURIComponent)}")` : null }), h('div.row', null, fold.tick(x), label(x), x.kind === 'survey' && h('span.tag', null, 'Survey'), x.folder && h('span.tag', null, x.folder)), h('h2', null, h('a', { href: '#/form/' + x.id }, x.title)), h('p.muted', null, `/f/${x.slug}`), h('p', null, `${x.submitted} ${kind === 'guide' ? 'finished' : 'submitted'}, ${x.started} started, ${x.views} views`), h('small.muted', null, `${x.sections} ${kind === 'guide' ? 'lesson' : 'section'}${x.sections === 1 ? '' : 's'}, edited ${when(x.updated)}`), tools(x))), h('button.add', { type: 'button', onclick: () => createNew(noun) }, `Create a new ${noun}`))
       : grid([['Form', x => [h('a', { href: '#/form/' + x.id }, x.title), h('small', null, `${x.sections} sections, edited ${when(x.updated)}`)], x => x.title], ['Status', label], ['Folder', x => x.folder, x => x.folder], ['#Views', x => x.views, x => x.views], ['#Started', x => x.started, x => x.started], ['#Submitted', x => x.submitted, x => x.submitted], ['', tools]], rows, empty(all.length ? 'No form matches.' : `No ${noun}s yet.`, btn(`New ${noun}`, () => createNew(noun), '.primary')), fold.picked));
   }
   for (const i of [q, state, sort]) i.addEventListener('input', draw);
-  show({ survey: 'Survey Builder', guide: 'Guides' }[kind] ?? 'My Forms', [layoutButton(draw), kind !== 'guide' && btn('From a spreadsheet', () => sheetImport(null, async sections => { location.hash = '#/form/' + (await api('POST', 'forms', { def: { ...blank(sections[0]?.title ? 'Imported form' : 'Untitled form'), sections }, kind })).id; })), btn('Import', () => pickFile('.json,application/json', async ([file]) => { let def; try { def = JSON.parse(await file.text()); } catch { throw new Error('That file is not a form export.'); } location.hash = '#/form/' + (await api('POST', 'forms', { def, kind })).id; })), btn(`New ${noun}`, () => createNew(noun), '.primary')],
+  show({ survey: 'Survey Builder', guide: 'Guides' }[kind] ?? 'My Forms', [layoutButton(draw), btn('From a spreadsheet', () => sheetImport({ kind }, async list => {
+    let id;
+    for (const x of list) {
+      const title = x.file.name.replace(/\.\w+$/, '').replace(/[-_]+/g, ' '), def = applySettings(kind === 'guide' ? guide(title, x.sections).def : { ...blank(title), sections: x.sections }, x.form);
+      ({ id } = await api('POST', 'forms', { def: { ...def, startBlocks: x.startBlocks, finish: { ...def.finish, blocks: x.endBlocks } }, kind }));
+    }
+    if (list.length === 1) location.hash = '#/form/' + id; else await forms('', kind);
+  })), btn('Import', () => pickFile('.json,application/json', async ([file]) => { let def; try { def = JSON.parse(await file.text()); } catch { throw new Error('That file is not a form export.'); } location.hash = '#/form/' + (await api('POST', 'forms', { def, kind })).id; })), btn(`New ${noun}`, () => createNew(noun), '.primary')],
     kind && h('p.muted', { style: 'margin:-10px 0 20px' }, kind === 'guide' ? 'Video and picture lessons for your clients, in modules. Send one by private link, share it openly, or let clients find it in their portal.' : 'Steps that branch: show a section only when an earlier answer matches. Answers can be anonymous.'), h('div.filters', null, h('label', null, 'Search', q), h('label', null, 'Status', state), h('label', null, 'Sort by', sort)), fold.bar, out);
   fold.paint(); draw();
 }
-/** Upload questions from Excel, CSV or Google Sheets: one row per question. done(sections) adds them. */
-export function sheetImport(formId, done) {
-  const d = dialog('Questions from a spreadsheet', h('div.stack', null,
-    h('p', null, 'One row per question. Rows with the same Section become one section; the Group column puts questions under a heading inside it. Types, options, required, help text and show-when rules come from their own columns.'),
-    h('ol.numbered', null, ['Download the template and fill it in, in Excel or Google Sheets.', 'In Google Sheets: File, Download, Microsoft Excel (.xlsx) or CSV.', 'Upload it here. Any row with a problem is listed with its row number.'].map(x => h('li', null, x))),
-    h('div.row', null, btn('Template (Excel)', () => download('/api/admin/forms/sheet-template')), btn('Template (CSV)', () => download('/api/admin/forms/sheet-template?as=csv')))),
-  [btn('Upload the sheet', () => pickFile('.xlsx,.csv,text/csv', async ([file]) => {
-    const { sections, errors } = await api('POST', 'forms/sheet' + (formId ? '?form=' + formId : ''), null, file), n = sections.reduce((a, s) => a + s.questions.filter(q => q.type !== 'group').length, 0);
-    const add = async () => { await done(sections); d.close(); toast(`${n} questions in ${sections.length} sections added`); };
-    if (!errors.length) return add();
-    d.querySelector('.body').replaceChildren(h('p', null, `${n} questions in ${sections.length} sections were read. Check these first:`), h('ul.issues', null, errors.slice(0, 60).map(x => h('li', null, x))), errors.length > 60 && h('p.muted', null, `And ${errors.length - 60} more.`));
-    d.querySelector('footer').replaceChildren(btn('Fix the sheet and upload again', () => { d.close(); sheetImport(formId, done); }), n > 0 && btn('Add them anyway', add, '.primary'));
-  }), '.primary')]);
+/** Forms from Excel, CSV or Google Sheets. form: the one being edited, which can take the sheet at its end or be replaced by it. done(results, replace) */
+export function sheetImport({ form, kind }, done) {
+  const example = as => download(`/api/admin/forms/sheet-template?kind=${kind === 'guide' ? 'guide' : 'form'}&as=${as}`), noun = kind === 'guide' ? 'lesson' : 'section', many = (n, x) => `${n} ${x}${n === 1 ? '' : 's'}`;
+  let files = [], replace = null;
+  const body = h('div.stack', { ondragover: e => e.preventDefault(), ondrop: act(e => { e.preventDefault(); return read([...e.dataTransfer.files]); }) }), choose = label => btn(label, () => pickFile('.xlsx,.csv,text/csv', read, !form), '.primary');
+  const d = dialog(form ? 'Upload a sheet into this form' : `${kind === 'guide' ? 'Guides' : 'Forms'} from a spreadsheet`, body, [h('span')]), foot = d.querySelector('footer');
+  const start = () => {
+    body.replaceChildren(h('p', null, `Download the example, change it in Excel or Google Sheets, and upload it here. It has one ${kind === 'guide' ? 'of each kind of lesson, with videos and questions that have right answers' : 'row of every question and content type'}, and a Form tab for the title, colours, font, buttons and payment.`),
+      h('div.row', null, btn('Download example (Excel)', () => example('xlsx')), btn('Download example (CSV, questions only)', () => example('csv'))),
+      h('ul.dotted', null, [`One row per question. Rows with the same Section become one ${noun}.`, 'Options go in one cell, separated by | or one per line.', 'The Types tab lists every type and its settings.', 'In Google Sheets: File, Download, Microsoft Excel (.xlsx).', form ? 'To change this whole form in Excel, press Export in the top bar first, then upload that file here.' : 'You can pick several files at once: each becomes its own form.'].map(x => h('li', null, x))));
+    foot.replaceChildren(choose('Choose a file'));
+  };
+  const read = async picked => { if (!picked.length) return; files = picked.slice(0, form ? 1 : 30); replace = null; await show(); };
+  const show = async () => {
+    const list = await Promise.all(files.map(async file => { try { return { file, ...await api('POST', 'forms/sheet' + (form && !replace ? '?form=' + form : ''), null, file) }; } catch (e) { return { file, failed: e.message }; } }));
+    if (form && replace === null && list[0].form) { replace = true; return show(); } // a whole form came back from Excel
+    const good = list.filter(x => !x.failed), wrong = list.some(x => x.failed || x.errors.length);
+    body.replaceChildren(...list.map(x => h('section.sheetfile', null, h('h3', null, x.file.name), x.failed ? h('p.err', null, x.failed) : [
+      h('p', null, [many(x.sections.length, noun), many(x.sections.flatMap(s => s.questions).filter(isInput).length, 'question'), many(x.sections.flatMap(s => s.questions).filter(q => !isInput(q) && q.type !== 'group').length, 'content block')].filter(y => !y.startsWith('0 ')).join(', '), x.form ? ', with the design and texts of the Form tab.' : '. It has no Form tab, so your usual design is used.'),
+      h('ol.sheetlist', null, x.sections.map(s => h('li', null, h('strong', null, s.title), h('small', null, s.questions.filter(q => q.type !== 'group').map(q => ({ ...INPUTS, ...BLOCKS })[q.type]).join(', ') || 'Empty')))),
+      x.errors.length > 0 && h('div', null, h('p', null, h('strong', null, `${many(x.errors.length, 'row')} to check`)), h('ul.issues', null, x.errors.slice(0, 60).map(e => h('li', null, e))), x.errors.length > 60 && h('p.muted', null, `And ${x.errors.length - 60} more.`))])),
+      ...form && good.length ? [h('fieldset.pickone', null, h('legend', null, 'What should happen?'), [[false, `Add its ${noun}s to the end`, 'Everything already in the form stays. The Form tab is not used.'], [true, 'Replace the form with the sheet', 'Questions, order, texts and design become what the sheet says. Undo brings the old form back.']].map(([v, label, text]) => h('label.check', null, h('input', { type: 'radio', name: 'how', checked: !!replace === v, onchange: act(() => { replace = v; return show(); }) }), h('span', null, label, h('small', null, text)))))] : []);
+    foot.replaceChildren(btn('Choose another file', () => pickFile('.xlsx,.csv,text/csv', read, !form)), good.length ? btn(form ? replace ? 'Replace the form' : `Add ${many(good[0].sections.length, noun)}` : `Create ${many(good.length, kind === 'guide' ? 'guide' : 'form')}${wrong ? ' anyway' : ''}`, async () => { await done(good, !!replace); d.close(); toast(form ? replace ? 'The form is now what the sheet says' : 'Added' : `${many(good.length, kind === 'guide' ? 'guide' : 'form')} created`); }, '.primary') : '');
+  };
+  start();
 }
 const localTime = iso => { if (!iso) return ''; const d = new Date(iso); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 export function shareForm(x, done) {
@@ -424,7 +460,7 @@ async function files() {
   }
   fold.rows = all.filter(x => !x.trashed); fold.draw = draw;
   for (const i of [q, kind, folder, sort]) i.addEventListener('input', draw);
-  const send = act(async list => { const into = openFolder.files && openFolder.files !== '/none' ? openFolder.files : ''; for (const x of list) { const { id } = await api('POST', 'files', null, x); if (into) await api('PATCH', 'files/' + id, { folder: into }); } toast(`${list.length} uploaded`); await files(); });
+  const send = act(async list => { const into = openFolder.files && openFolder.files !== '/none' ? openFolder.files : ''; for (const x of list) { const id = await sendUp(x); if (into) await api('PATCH', 'files/' + id, { folder: into }); } toast(`${list.length} uploaded`); await files(); });
   show('File Manager', [layoutButton(draw), btn('Upload', () => pickFile('', send, true), '.primary')],
     h('div.storage', null, h('span', null, quota > 0 ? `${size(used)} of ${size(quota)} used` : `${size(used)} used`), quota > 0 && h('progress', { value: used, max: quota, 'aria-label': 'Storage used' })),
     h('div.filters', null, h('label', null, 'Search', q), h('label', null, 'Type', kind), h('label', null, 'Show', folder), h('label', null, 'Sort by', sort)), fold.bar, h('div', { ondragover: e => e.preventDefault(), ondrop: e => { e.preventDefault(); if (e.dataTransfer.files.length) send([...e.dataTransfer.files]); } }, out, h('p.muted', { style: 'margin-top:14px' }, 'You can also drop files here. Drag a file onto a folder to move it.')));

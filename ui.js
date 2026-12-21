@@ -47,13 +47,15 @@ export async function api(method, url, body, file) {
   return out;
 }
 
-export function toast(text, bad) {
+/** stay: the caller removes it, for work that takes a while. */
+export function toast(text, bad, stay) {
   let box = document.getElementById('toasts');
   if (!box) document.body.append(box = h('div', { id: 'toasts', role: 'status', 'aria-live': 'polite' }));
   (document.querySelector('dialog[open]') ?? document.body).append(box); // stay above an open dialog
   const note = h(bad ? 'div.toast.bad' : 'div.toast', null, text);
   box.append(note);
-  setTimeout(() => note.remove(), bad ? 7000 : 3500);
+  if (!stay) setTimeout(() => note.remove(), bad ? 7000 : 3500);
+  return note;
 }
 
 export function dialog(title, body, actions = []) {

@@ -2,8 +2,8 @@ import { h, toast, dialog, field, theme, when, size, FONTS } from './ui.js';
 import { isCourse, INPUTS, BLOCKS, CHOICES, OPS, isInput, letter, checkDef, hiddenNames, rulesOf, groupOf } from './rules.js';
 import { LANGUAGES } from './lang.js';
 import { headerBar, footerBar, embedUrl } from './parts.js';
-import { api, act, btn, f, publicUrl, pickFile, upload, settings, shareForm, sheetImport } from './admin.js';
-import { CONTENT, FIELDS, LOOKS, lessonOf, coverOf } from './blocks.js';
+import { api, act, btn, f, publicUrl, pickFile, upload, settings, shareForm, sheetImport, download } from './admin.js';
+import { CONTENT, FIELDS, LOOKS, lessonOf, coverOf, applySettings } from './blocks.js';
 import { hero, tabs, glance, lessonsPanel, labelOf, length } from './course.js';
 import { blockEditor } from './studio.js';
 import { content } from './messages.js';
@@ -17,7 +17,7 @@ export async function builder(app, id) {
   let undo = [], redo = [], lastKey, timer, dirty = false, saving, issues = [];
 
   const left = h('aside', { 'aria-label': 'Elements and sections' }), canvas = h('div.canvas'), right = h('aside', { 'aria-label': 'Properties' });
-  const state = h('span.muted', { role: 'status' }, 'All changes saved'), title = h('h1');
+  const state = h('span.muted', { role: 'status' }, 'Saved'), title = h('h1');
   const undoBtn = h('button.btn.small', { type: 'button', onclick: () => step(undo, redo) }, 'Undo'), redoBtn = h('button.btn.small', { type: 'button', onclick: () => step(redo, undo) }, 'Redo');
   const previewBtn = h('button.btn.small', { type: 'button', 'aria-pressed': 'false', onclick: () => { preview = !preview; previewData = {}; previewBtn.setAttribute('aria-pressed', preview); previewBtn.textContent = preview ? 'Back to editing' : 'Preview'; drawCanvas(); } }, 'Preview');
   const phoneBtn = h('button.btn.small', { type: 'button', 'aria-pressed': 'false', onclick: () => { phoneBtn.setAttribute('aria-pressed', canvas.classList.toggle('phone')); } }, 'Phone size');
@@ -31,7 +31,7 @@ export async function builder(app, id) {
     if (!dirty) return;
     dirty = false; state.textContent = 'Saving';
     saving = api('PUT', 'forms/' + id, { draft: def, rev });
-    try { rev = (await saving).rev; if (!dirty) state.textContent = 'All changes saved'; }
+    try { rev = (await saving).rev; if (!dirty) state.textContent = 'Saved'; }
     catch (e) { dirty = true; state.textContent = 'Not saved'; if (e.status !== 409) timer = setTimeout(() => save().catch(() => {}), 5000); throw e; }
     finally { saving = null; }
   }
@@ -86,19 +86,28 @@ export async function builder(app, id) {
   const remove = i => { const group = section().questions[i].type === 'group'; commit(() => { section().questions.splice(i, 1); qi = -1; tab = 'Section'; }); toast(group ? 'Group removed. Its questions stay. Undo brings it back.' : 'Question removed. Undo brings it back.'); };
   const select = (i, t = 'Question') => { qi = i; tab = t; lastKey = null; draw(); };
 
+  /** Length in whole minutes and a still picture of a video or audio file. Says so when this browser cannot play it, because clients could not either. */
+  const look = file => new Promise(done => {
+    const v = document.createElement('video'), src = URL.createObjectURL(file), end = async pic => { clearTimeout(slow); v.onerror = v.onseeked = null; URL.revokeObjectURL(src); done({ minutes: Number.isFinite(v.duration) && v.duration > 0 ? Math.max(1, Math.round(v.duration / 60)) : undefined, poster: pic ? await upload(new File([pic], `${file.name} cover.jpg`)).catch(() => undefined) : undefined }); };
+    const slow = setTimeout(end, 8000);
+    v.preload = 'auto'; v.muted = true;
+    v.onloadedmetadata = () => { if (v.videoWidth) v.currentTime = Math.min(2, (Number.isFinite(v.duration) ? v.duration : 1) / 3); else end(); };
+    v.onseeked = () => { const c = document.createElement('canvas'); c.width = 640; c.height = Math.round(640 * v.videoHeight / v.videoWidth); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); c.toBlob(end, 'image/jpeg', 0.8); };
+    v.onerror = () => { toast(`${file.name} may not play in every browser. Save it as MP4 (H.264) to be safe.`, true); end(); };
+    v.src = src;
+  });
   /** Many lessons at once: every link and every file becomes a lesson after the open one. */
   function addMedia() {
     const links = h('textarea', { rows: 7, placeholder: 'Meet the team | https://youtu.be/...\nhttps://www.loom.com/share/...' }), module = h('input', { value: section().module ?? '' }), state = h('p.muted', { role: 'status' });
     const typeOf = u => /\.(png|jpe?g|gif|webp|avif|svg)(\?|$)/i.test(u) ? 'image' : /\.pdf(\?|$)/i.test(u) ? 'pdf' : /\.(mp3|m4a|wav)(\?|$)/i.test(u) || /spotify|soundcloud/.test(u) ? 'audio' : embedUrl(u) || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(u) ? 'video' : 'embed';
-    const put = list => commit(() => { for (const x of list) { const s = { id: sectionId(), title: x.title, description: '', module: module.value.trim(), minutes: x.minutes, questions: [{ type: x.type === 'audio' && embedUrl(x.url) ? 'embed' : x.type, name: nameFor(x.title), label: '', url: x.url }] }; def.sections.splice(++si, 0, s); } qi = -1; tab = 'Section'; });
-    const seconds = file => new Promise(done => { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => done(v.duration); v.onerror = () => done(0); v.src = URL.createObjectURL(file); }).then(n => Number.isFinite(n) && n > 0 ? Math.max(1, Math.round(n / 60)) : undefined);
+    const put = list => commit(() => { for (const x of list) { const s = { id: sectionId(), title: x.title, description: '', module: module.value.trim(), minutes: x.minutes, questions: [{ type: x.type === 'audio' && embedUrl(x.url) ? 'embed' : x.type, name: nameFor(x.title), label: '', url: x.url, ...(x.poster && { poster: x.poster }) }] }; def.sections.splice(++si, 0, s); } qi = -1; tab = 'Section'; });
     const files = btn('Upload files', () => pickFile('video/*,image/*,audio/*,.pdf', async list => {
       const out = [], failed = [];
-      for (const [i, file] of list.entries()) { state.textContent = `Uploading ${i + 1} of ${list.length}: ${file.name}`; try { const type = ['video', 'image', 'audio'].find(k => file.type.startsWith(k)) ?? 'pdf'; out.push({ title: file.name.replace(/\.\w+$/, '').replace(/[-_]+/g, ' '), type, url: await upload(file), minutes: ['video', 'audio'].includes(type) ? await seconds(file) : undefined }); } catch (e) { failed.push(`${file.name}: ${e.message}`); } }
+      for (const [i, file] of list.entries()) { state.textContent = `Uploading ${i + 1} of ${list.length}: ${file.name}`; try { const type = ['video', 'image', 'audio'].find(k => file.type.startsWith(k)) ?? 'pdf'; out.push({ title: file.name.replace(/\.\w+$/, '').replace(/[-_]+/g, ' '), type, url: await upload(file), ...(['video', 'audio'].includes(type) && await look(file)) }); } catch (e) { failed.push(`${file.name}: ${e.message}`); } }
       if (out.length) put(out);
       state.textContent = [out.length && `${out.length} added.`, ...failed].filter(Boolean).join(' '); if (!failed.length) { d.close(); toast(`${out.length} added`); }
     }, true));
-    const d = dialog('Add videos or pictures', h('div.stack', null, f('Module', module, 'The new lessons go in this module.'), f('Links, one per line', links, 'YouTube, Vimeo, Loom, Google Drive, any web page, or a direct link to a video, picture or PDF. Write a title and | before the link to name the lesson.'), h('div.row', null, files, h('span.muted', null, 'Up to 25 MB each. Longer videos work best as links.')), state),
+    const d = dialog('Add videos or pictures', h('div.stack', null, f('Module', module, 'The new lessons go in this module.'), f('Links, one per line', links, 'YouTube, Vimeo, Loom, Google Drive, any web page, or a direct link to a video, picture or PDF. Write a title and | before the link to name the lesson.'), h('div.row', null, files, h('span.muted', null, 'Up to 1,000 MB each. Very long videos work best as links.')), state),
       [btn('Add the links', () => {
         const rows = links.value.split('\n').map(x => x.trim()).filter(Boolean).map(x => { const at = x.lastIndexOf('|'), url = x.slice(at + 1).trim(); return { url, title: at > 0 ? x.slice(0, at).trim() : '' }; }), bad = rows.find(x => !/^https:\/\/\S+$/.test(x.url));
         if (!rows.length) throw new Error('Paste a link first, or upload files.');
@@ -168,7 +177,7 @@ export async function builder(app, id) {
   };
   const num = { type: 'number', parse: v => v === '' ? undefined : Number(v) };
   const linkList = { rows: 3, parse: v => v.split('\n').map(l => l.split('|').map(x => x.trim())).filter(l => l[0]).map(([label, url]) => ({ label, url: url ?? '' })), show: v => (v ?? []).map(l => `${l.label} | ${l.url}`).join('\n'), hint: 'One per line: Label | https://link' };
-  const uploader = (accept, set) => btn('Upload a file', () => pickFile(accept, async ([file]) => { const up = await api('POST', 'files', null, file); set('/files/' + up.id); }), '.small');
+  const uploader = (accept, set) => btn('Upload a file', () => pickFile(accept, async ([file]) => { set(await upload(file), file); toast('Uploaded'); }), '.small');
 
   /** Conditions for a question, or for a whole section, which is how surveys branch. */
   function showWhen(get, stop) {
@@ -194,6 +203,14 @@ export async function builder(app, id) {
       h('div.rules', null, rules.length ? rules.map(ruleBox) : h('p.muted', null, 'Always shown.')),
       btn(rules.length ? 'Add another rule' : 'Add a rule', () => put([...rules, first(before.at(-1))]), '.small')];
   }
+  const lessonQuestions = () => [h('h2', null, 'Questions for this lesson'), h('p.muted', null, 'Clients answer them under the video. Give a choice question a right answer to check what they learned.'),
+    h('div.asked', null, section().questions.map((q, i) => isInput(q) && h('button', { type: 'button', onclick: () => select(i) }, h('span', null, q.label || INPUTS[q.type]), h('small', null, [INPUTS[q.type], q.correct?.length && 'checked', q.required && 'required'].filter(Boolean).join(', '))))),
+    h('div.row', null, [['radio', 'Add a choice question'], ['textarea', 'Add a written answer'], ['file', 'Ask for a file']].map(([type, label]) => btn(label, () => add(type, section().questions.length), '.small')))];
+  /** Right answers of a choice question. Clients never receive them. */
+  const rightAnswer = q => { const put = list => commit(() => { if (list.length) question().correct = list; else delete question().correct; });
+    return [h('h2', null, 'Right answer'), h('p.muted', null, 'Optional. Clients can only go on with the right answer, and you see their wrong tries in the submission.'),
+      q.type === 'checkbox' ? h('div', null, q.options.map(o => h('label.check', null, h('input', { type: 'checkbox', checked: !!q.correct?.includes(o), onchange: e => put(q.options.filter(x => x === o ? e.target.checked : q.correct?.includes(x))) }), o)))
+        : h('select', { 'aria-label': 'Right answer', value: q.correct?.[0] ?? '', onchange: e => put(e.target.value ? [e.target.value] : []) }, h('option', { value: '' }, 'Not checked'), q.correct?.[0] && !q.options.includes(q.correct[0]) && h('option', { value: q.correct[0] }, `Missing: ${q.correct[0]}`), q.options.map(o => h('option', null, o)))]; };
   const PANELS = {
     Question() {
       const q = question();
@@ -209,9 +226,9 @@ export async function builder(app, id) {
         if (q.type === 'note') out.push(h('p.muted', null, 'Use **bold** and [link text](https://...).'));
       } else {
         out.push(bind(get, 'label', 'Question', { rows: 2, hint: 'Use {{company}}, {{name}} or a field name in double braces to insert an answer.' }),
-          f('Type', h('select', { value: q.type, onchange: e => commit(() => { const x = question(); x.type = e.target.value; if (CHOICES.includes(x.type)) x.options ??= ['Option 1', 'Option 2']; else delete x.options; }) }, Object.entries(INPUTS).map(([k, v]) => h('option', { value: k }, v)))),
+          f('Type', h('select', { value: q.type, onchange: e => commit(() => { const x = question(); x.type = e.target.value; if (CHOICES.includes(x.type)) x.options ??= ['Option 1', 'Option 2']; else delete x.options; delete x.correct; }) }, Object.entries(INPUTS).map(([k, v]) => h('option', { value: k }, v)))),
           h('label.check', null, h('input', { type: 'checkbox', checked: !!q.required, onchange: e => commit(() => { question().required = e.target.checked; }) }), 'Required'), bind(get, 'help', 'Help text'));
-        if (CHOICES.includes(q.type)) out.push(bind(get, 'options', 'Options', { rows: Math.min(12, q.options.length + 1), show: v => v.join('\n'), parse: v => [...new Set(v.split('\n').map(x => x.trim()).filter(Boolean))], hint: 'One per line. An option called Other adds a text box.' }));
+        if (CHOICES.includes(q.type)) out.push(bind(get, 'options', 'Options', { rows: Math.min(12, q.options.length + 1), show: v => v.join('\n'), parse: v => [...new Set(v.split('\n').map(x => x.trim()).filter(Boolean))], hint: 'One per line. An option called Other adds a text box.' }), ...rightAnswer(q));
         if (['text', 'textarea', 'email', 'tel', 'url', 'number'].includes(q.type)) out.push(bind(get, 'placeholder', 'Example answer'));
         if (['number', 'slider'].includes(q.type)) out.push(h('div.grid2', null, bind(get, 'min', 'Lowest', num), bind(get, 'max', 'Highest', num)));
         if (q.type === 'rating') out.push(bind(get, 'max', 'Number of steps', { ...num, hint: 'Up to 10' }));
@@ -222,7 +239,7 @@ export async function builder(app, id) {
     Section() {
       const last = def.sections.length - 1, shift = d => commit(() => { const [s] = def.sections.splice(si, 1); si += d; def.sections.splice(si, 0, s); });
       const course = isCourse(def), main = section().questions[0];
-      return [bind(section, 'title', course ? 'Lesson title' : 'Section title', { after: drawLeft }), course && FIELDS[main?.type]?.some(x => x[0] === 'url') && [bind(() => section().questions[0], 'url', FIELDS[main.type].find(x => x[0] === 'url')[1], FIELDS[main.type].find(x => x[0] === 'url')[2]), uploader(FIELDS[main.type].find(x => x[0] === 'url')[2].upload, url => commit(() => { section().questions[0].url = url; }))], course && [bind(section, 'module', 'Module', { after: drawLeft, hint: 'Lessons next to each other with the same module are shown together.' }), bind(section, 'minutes', 'Length in minutes', num), bind(section, 'thumb', 'Small picture', { placeholder: '/files/... or https://', hint: 'Empty uses the YouTube picture or the first image of the lesson.' }), uploader('image/*', url => commit(() => { section().thumb = url; }))], bind(section, 'description', 'Description', { rows: 4 }), ...showWhen(section, section()), h('div.row', null, si > 0 && btn('Move up', () => shift(-1), '.small'), si < last && btn('Move down', () => shift(1), '.small'),
+      return [bind(section, 'title', course ? 'Lesson title' : 'Section title', { after: drawLeft }), course && FIELDS[main?.type]?.some(x => x[0] === 'url') && [bind(() => section().questions[0], 'url', FIELDS[main.type].find(x => x[0] === 'url')[1], FIELDS[main.type].find(x => x[0] === 'url')[2]), uploader(FIELDS[main.type].find(x => x[0] === 'url')[2].upload, async (url, file) => { const s = si, { minutes, poster } = ['video', 'audio'].includes(main.type) ? await look(file) : {}; commit(() => { const to = def.sections[s]; to.questions[0].url = url; if (minutes) to.minutes = minutes; if (poster) to.questions[0].poster = poster; }); }), main.type === 'video' && main.url?.startsWith('/files/') && h('label.check', null, h('input', { type: 'checkbox', checked: !!main.mustWatch, onchange: e => commit(() => { section().questions[0].mustWatch = e.target.checked; }) }), 'Must be watched to the end')], course && lessonQuestions(), course && [bind(section, 'module', 'Module', { after: drawLeft, hint: 'Lessons next to each other with the same module are shown together.' }), bind(section, 'minutes', 'Length in minutes', num), bind(section, 'thumb', 'Small picture', { placeholder: '/files/... or https://', hint: 'Empty uses the YouTube picture or the first image of the lesson.' }), uploader('image/*', url => commit(() => { section().thumb = url; }))], bind(section, 'description', 'Description', { rows: 4 }), ...showWhen(section, section()), h('div.row', null, si > 0 && btn('Move up', () => shift(-1), '.small'), si < last && btn('Move down', () => shift(1), '.small'),
         btn('Duplicate', () => commit(() => {
           const s = structuredClone(section()), renamed = {}; s.id = sectionId(); s.title += ' (copy)'; def.sections.splice(si + 1, 0, s); const copies = s.questions; s.questions = [];
           for (const q of copies) { const old = q.name; q.name = renamed[old] = nameFor(q.label || q.type); if (q.showIf) q.showIf = { mode: q.showIf.mode ?? 'all', rules: rulesOf(q.showIf).map(r => ({ ...r, name: renamed[r.name] ?? r.name })) }; s.questions.push(q); }
@@ -274,11 +291,22 @@ export async function builder(app, id) {
   const history = () => {
     const d = dialog('Published versions', form.versions.length ? h('ul.feed', null, form.versions.map(v => h('li', null, h('div.row', { style: 'justify-content:space-between' }, h('span', null, `Version ${v.version}`, h('small', null, when(v.at))), btn('Load into editor', async () => { const old = await api('GET', `forms/${id}/versions/${v.version}`); d.close(); commit(() => { def = old; si = 0; qi = -1; }); toast('Loaded. Publish to make it live.'); }, '.small'))))) : h('p', null, 'Not published yet.'));
   };
+  /** Everything out and back: Excel to edit, JSON as an exact copy. */
+  const exportAs = () => {
+    const sheet = as => btn(as === 'csv' ? 'CSV, questions only' : 'Excel', async () => { await save(); await download(`/api/admin/forms/${id}/sheet?as=${as}`); d.close(); }, as === 'csv' ? '' : '.primary');
+    const d = dialog('Export', h('div.stack', null, h('p', null, 'Edit the Excel file and bring it back with Upload a sheet: every question, option, rule and design setting returns as you left it.'), h('p.muted', null, 'The backup file is an exact copy for the Import button. It cannot be edited in Excel.')), [btn('Backup file (JSON)', () => { exportJson(); d.close(); }), sheet('csv'), sheet('xlsx')]);
+  };
+  const fromSheet = ([x], replace) => commit(() => {
+    const used = new Set(replace ? [] : def.sections.map(s => s.id)), old = def.sections;
+    for (const s of x.sections) { let id = replace && old.find(o => o.title === s.title && !used.has(o.id))?.id, n = old.length + 1; if (!id) { while (used.has('s' + n) || old.some(o => o.id === 's' + n)) n++; id = 's' + n; } s.id = id; used.add(id); }
+    if (!replace) { si = old.length; def.sections.push(...x.sections); } else { si = 0; def.sections = x.sections; applySettings(def, x.form); if (x.form) { def.startBlocks = x.startBlocks; def.finish.blocks = x.endBlocks; } }
+    qi = -1; tab = 'Section';
+  });
   const exportJson = () => { const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(def, null, 1)], { type: 'application/json' })), download: `${form.slug}.json` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
 
   title.textContent = def.title; undoBtn.disabled = redoBtn.disabled = true;
   document.title = `${def.title} | Builder`;
-  app.replaceChildren(h('div.builder', null, h('div.bar', null, h('a', { href: form.kind === 'guide' ? '#/guides' : '#/forms' }, form.kind === 'guide' ? 'Guides' : 'Forms'), title, state, h('span.grow'), undoBtn, redoBtn, phoneBtn, previewBtn, btn('Save', async () => { await save(); toast('Saved. Publish to make it live.'); }, '.small'), btn('Share', async () => { if (!form.versions.length) throw new Error('Publish the form first.'); shareForm({ ...await api('GET', 'forms/' + id), title: def.title }); }, '.small'), btn('Versions', history, '.small'), form.kind !== 'guide' && btn('Add from a sheet', () => sheetImport(id, sections => commit(() => { const used = new Set(def.sections.map(s => s.id)); for (const s of sections) { let n = def.sections.length + 1; while (used.has('s' + n)) n++; s.id = 's' + n; used.add(s.id); } def.sections.push(...sections); si = def.sections.length - sections.length; qi = -1; tab = 'Section'; })), '.small'), btn('Export', exportJson, '.small'),
+  app.replaceChildren(h('div.builder', null, h('div.bar', null, h('a', { href: form.kind === 'guide' ? '#/guides' : '#/forms' }, form.kind === 'guide' ? 'Guides' : 'Forms'), title, state, h('span.grow'), undoBtn, redoBtn, phoneBtn, previewBtn, btn('Save', async () => { await save(); toast('Saved. Publish to make it live.'); }, '.small'), btn('Share', async () => { if (!form.versions.length) throw new Error('Publish the form first.'); shareForm({ ...await api('GET', 'forms/' + id), title: def.title }); }, '.small'), btn('Versions', history, '.small'), btn('Upload a sheet', async () => { await save(); sheetImport({ form: id, kind: form.kind }, fromSheet); }, '.small'), btn('Export', exportAs, '.small'),
     btn(form.kind === 'guide' ? 'Open live guide' : 'Open live form', () => { if (!form.versions.length) throw new Error('Publish the form first.'); open(publicUrl('/f/' + form.slug), '_blank', 'noopener'); }, '.small'), btn('Publish', publish, '.small.primary')), left, canvas, right));
   draw();
 }

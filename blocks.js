@@ -10,7 +10,7 @@ export const FIELDS = {
     ['buttonLabel', 'Button text'], ['buttonUrl', 'Button link', LINK]],
   image: [HEAD, ['url', 'Picture link', { placeholder: 'https:// or upload', upload: 'image/*' }], ['help', 'Description for screen readers'], ['size', 'Size', SIZE], ['link', 'Opens this link when clicked', LINK]],
   video: [HEAD, ['url', 'Video link', { placeholder: 'https://', hint: 'YouTube, Vimeo, Loom, Google Drive or a direct video link.', upload: 'video/*' }], ['size', 'Size', SIZE], ['ratio', 'Shape', { options: { '': 'Wide, 16:9', '9/16': 'Tall, 9:16', '1/1': 'Square', '4/3': 'Classic, 4:3' } }],
-    ['autoplay', 'Start on its own, without sound', { type: 'checkbox' }], ['loop', 'Play again at the end', { type: 'checkbox' }], ['plain', 'Hide the player buttons', { type: 'checkbox' }], ['poster', 'Cover picture for uploaded videos', { placeholder: 'https:// or upload', upload: 'image/*' }]],
+    ['autoplay', 'Start on its own, without sound', { type: 'checkbox' }], ['loop', 'Play again at the end', { type: 'checkbox' }], ['plain', 'Hide the player buttons', { type: 'checkbox' }], ['mustWatch', 'Must be watched to the end (uploaded videos)', { type: 'checkbox' }], ['poster', 'Cover picture for uploaded videos', { placeholder: 'https:// or upload', upload: 'image/*' }]],
   audio: [HEAD, ['url', 'Audio link', { placeholder: 'https:// or upload', upload: 'audio/*' }]],
   pdf: [HEAD, ['url', 'PDF link', { placeholder: 'https:// or upload', upload: '.pdf' }], ['height', 'Height in pixels', { type: 'number' }]],
   embed: [HEAD, ['url', 'Page address or embed code', { rows: 3, placeholder: 'https://… or <iframe src="…">', hint: 'Some sites refuse to be shown inside another page. A link to open it is always added.' }], ['size', 'Size', SIZE], ['height', 'Height in pixels', { type: 'number' }]],
@@ -35,9 +35,17 @@ export const portalPages = def => def.pages?.length ? def.pages
 const KIND = { video: 'Video', image: 'Picture', audio: 'Audio', pdf: 'PDF', embed: 'Web page', html: 'Interactive', widget: 'Interactive' };
 /** What the lesson list shows about one section. YouTube videos bring their own picture. */
 export function lessonOf(s) {
-  const find = type => s.questions.find(q => q.type === type), video = find('video'), yt = /(?:v=|embed\/|shorts\/|live\/|youtu\.be\/)([\w-]{11})/.exec(video?.url ?? ''), first = s.questions.find(q => KIND[q.type]);
-  return { id: s.id, title: s.title, module: s.module ?? '', minutes: Number(s.minutes) || 0, kind: s.questions.some(isInput) ? 'Questions' : KIND[first?.type] ?? 'Reading',
+  const find = type => s.questions.find(q => q.type === type), video = find('video'), yt = /(?:v=|embed\/|shorts\/|live\/|youtu\.be\/)([\w-]{11})/.exec(video?.url ?? ''), first = s.questions.find(q => KIND[q.type]), asks = s.questions.filter(isInput).length;
+  return { id: s.id, title: s.title, module: s.module ?? '', minutes: Number(s.minutes) || 0, kind: KIND[first?.type] ?? (asks ? 'Questions' : 'Reading'), ...(asks && { asks }),
     thumb: s.thumb || video?.poster || (yt ? `https://i.ytimg.com/vi/${yt[1]}/mqdefault.jpg` : '') || find('image')?.url || '' };
+}
+/** Puts the settings of a spreadsheet's Form tab on a form: { 'design.font': 'Inter' }. null empties a setting. */
+export function applySettings(def, settings) {
+  for (const [path, v] of Object.entries(settings ?? {})) {
+    const [part, key] = path.includes('.') ? path.split('.') : [null, path], to = !part ? def : v === null ? def[part] ?? {} : def[part] ??= {};
+    if (v !== null) to[key] = v; else if (key !== 'title' && key in to) to[key] = Array.isArray(to[key]) ? [] : '';
+  }
+  return def;
 }
 /** The cover that was set, or the picture of the first lesson that has one. */
 export const coverOf = (course, lessons) => course?.cover || lessons.find(x => x.thumb)?.thumb || '';

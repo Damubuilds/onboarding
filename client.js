@@ -1,11 +1,11 @@
 import { h, api, toast, copy, dialog, field, theme, when, safeUrl } from './ui.js';
-import { groupOf, isInput, isCourse, watchOnly, answered, hiddenNames, openSections, checkAnswer, problems, answers, letter, fill, EDITABLE, STATUS } from './rules.js';
+import { groupOf, isInput, isCourse, watchOnly, answered, hiddenNames, openSections, checkAnswer, answers, letter, fill, EDITABLE, STATUS } from './rules.js';
 import { links, headerBar, footerBar, brand as logo } from './parts.js';
 import { t, setLang, lang } from './lang.js';
 import { API, page, key as keyOf } from './site.js';
 import { thread, composer, content } from './messages.js';
 import { lessonOf, coverOf } from './blocks.js';
-import { hero, strip, tabs, glance, layout, lessonsPanel, labelOf, length, countText } from './course.js';
+import { hero, strip, tabs, glance, layout, lessonsPanel, labelOf, length, countText, askText } from './course.js';
 
 const app = document.getElementById('app');
 const kind = location.pathname.split('/').at(-2), key = keyOf();
@@ -13,6 +13,8 @@ const base = `/api/r/${key}`, store = `onboarding:${key}`;
 let S; // everything the server knows about this response
 let at = 0; // index among the open sections; equal to their number on the review page
 const steps = () => openSections(S.def, S.data), course = () => isCourse(S.def), open = () => EDITABLE.includes(S.status) || editing;
+let wrong = {}; // answers the server found wrong, until they are changed: the right ones are never sent here
+const watched = new Set(), check = q => checkAnswer(q, S.data) || wrong[q.name] || '';
 let pending = {}, timer, saving, retry = 2000, saveLabel;
 
 let parts = {}; // the saved header and footer, if this form uses them
@@ -67,7 +69,7 @@ const remember = () => { try { Object.keys(pending).length ? localStorage.setIte
 function showSave(text, bad) { if (saveLabel) { saveLabel.textContent = text; saveLabel.className = bad ? 'save bad' : 'save'; } }
 
 function change(name, value) {
-  S.data[name] = pending[name] = value;
+  S.data[name] = pending[name] = value; delete wrong[name];
   remember(); showSave(t('Saving'));
   clearTimeout(timer); timer = setTimeout(save, 700);
 }
@@ -92,7 +94,7 @@ addEventListener('beforeunload', e => { if (Object.keys(pending).length) { save(
 // ── Form ──────────────────────────────────────────────────────
 const counts = (s, hidden) => {
   const qs = s.questions.filter(q => isInput(q) && !hidden.has(q.name));
-  return { total: qs.length, filled: qs.filter(q => answered(S.data[q.name])).length, bad: qs.some(q => answered(S.data[q.name]) ? checkAnswer(q, S.data) : S.done.includes(s.id) && q.required) };
+  return { total: qs.length, filled: qs.filter(q => answered(S.data[q.name])).length, bad: qs.some(q => answered(S.data[q.name]) ? check(q) : S.done.includes(s.id) && q.required) };
 };
 
 function progress() {
@@ -113,7 +115,7 @@ function sideList() {
   }), h('li', null, h('button', { type: 'button', 'aria-current': at === steps().length ? 'step' : null, onclick: () => go(steps().length) }, h('b', null), h('span', null, t('Review and submit')))), h('li.phonecopy', null, h('button', { type: 'button', onclick: act(messages) }, h('b', null), h('span', null, t('Message us')))), h('li.phonecopy', null, h('button', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, h('b', null), h('span', null, t('Copy my link')))));
 }
 
-const act = fn => async () => { try { await fn(); } catch (x) { toast(x.message, true); } };
+const act = fn => async e => { try { await fn(e); } catch (x) { toast(x.message, true); } };
 /** The conversation, open to the client at any point of the form. */
 async function messages() {
   const box = h('div'), draw = async () => { S.messages = (await api('GET', base)).messages; box.replaceChildren(thread(S.messages, S.def.design.brand)); };
@@ -124,7 +126,7 @@ async function messages() {
 let talk;
 function courseFrame(body, stage) {
   const d = S.def.design, c = S.def.course ?? {}, list = steps(), lessons = list.map(lessonOf), cover = coverOf(c, lessons);
-  const o = { cover, done: S.done, at, open: i => go(i), after: !watchOnly(S.def) && h('button.also', { type: 'button', 'aria-current': at === list.length ? 'step' : null, onclick: () => go(list.length) }, t('Review and submit')) };
+  const o = { cover, done: S.done, at, open: i => go(i), after: !watchOnly(S.def) && h('button.also', { type: 'button', 'aria-current': at === list.length ? 'step' : null, onclick: () => go(list.length) }, t(open() ? 'Review and submit' : 'Your answers')) };
   const ask = () => h('div', null, thread(S.messages, d.brand), composer(async text => { await api('POST', `${base}/message`, { text: list[at] ? `${list[at].title}: ${text}` : text }); S.messages = (await api('GET', base)).messages; talk.pick('ask'); }));
   saveLabel = h('span.save', { role: 'status' }, open() ? t(Object.keys(pending).length ? 'Saving' : 'Saved') : '');
   talk = tabs({ description: S.def.description, course: c, lessons }, o, ask);
@@ -144,7 +146,7 @@ async function go(i, focusName) {
   const only = watchOnly(S.def);
   at = Math.max(0, Math.min(i, steps().length - (only && open() ? 1 : 0)));
   history.replaceState(null, '', (editing ? '#edit' : '#') + (at + 1));
-  at < steps().length ? section(focusName) : only ? finished() : review();
+  at < steps().length ? section(focusName) : only ? finished() : open() ? review() : status();
   scrollTo(0, 0);
   const target = focusName && app.querySelector(`.q[data-name="${focusName}"]`);
   if (target) { target.scrollIntoView({ block: 'center' }); target.querySelector('input, textarea, select')?.focus(); } else app.querySelector('h1')?.focus({ preventScroll: true });
@@ -154,7 +156,7 @@ async function go(i, focusName) {
 function section(problem) {
   const s = steps()[at], nodes = new Map();
   const showError = q => {
-    const node = nodes.get(q.name), message = checkAnswer(q, S.data);
+    const node = nodes.get(q.name), message = check(q);
     node.classList.toggle('invalid', !!message);
     node.querySelector('.err').textContent = message;
     node.querySelectorAll('input, select, textarea').forEach(i => i.setAttribute('aria-invalid', !!message));
@@ -185,11 +187,18 @@ function section(problem) {
       catch (e) { toast(e.message, true); }
     },
   };
+  const mustWatch = q => q.mustWatch && open() && !S.done.includes(s.id) && !watched.has(q.name) && !!nodes.get(q.name)?.querySelector('video');
   const draw = q => {
     const node = field(q, ctx);
     if (!node) return null;
     if (q.type !== 'group' && groupOf(s, s.questions.indexOf(q))) node.classList.add('ingroup');
     nodes.set(q.name, node);
+    const video = q.mustWatch && node.querySelector('video');
+    if (video) { let far = 0; const seen = () => { watched.add(q.name); app.querySelector('.mustwatch')?.remove(); };
+      video.addEventListener('timeupdate', () => { if (!video.seeking) far = Math.max(far, video.currentTime); if (video.duration - far < 0.7) seen(); });
+      video.addEventListener('seeking', () => { if (mustWatch(q) && video.currentTime > far + 1) video.currentTime = far; });
+      video.addEventListener('ended', seen); video.addEventListener('error', seen); // a video that cannot play must not lock the lesson
+    }
     if (isInput(q)) node.addEventListener('focusout', () => answered(S.data[q.name]) && showError(q));
     return node;
   };
@@ -199,19 +208,29 @@ function section(problem) {
   const lead = course() && ['video', 'image', 'embed', 'html', 'widget', 'pdf', 'audio'].includes(s.questions[0]?.type) ? s.questions[0] : null, shown = lead && draw(lead), rest = s.questions.filter(q => q !== lead);
   const asks = s.questions.some(isInput), last = at === steps().length - 1, only = watchOnly(S.def);
   const agencyNote = S.status === 'changes' && S.messages.findLast(m => m.kind === 'agency');
-  const form = h('form', { novalidate: true, onsubmit: e => {
+  const form = h('form', { novalidate: true, onsubmit: act(async e => {
     e.preventDefault();
-    const hidden = hiddenNames(S.def, S.data), bad = s.questions.filter(q => isInput(q) && !hidden.has(q.name) && showError(q));
+    const hidden = hiddenNames(S.def, S.data), wrongOnes = () => s.questions.filter(q => isInput(q) && !hidden.has(q.name) && showError(q));
+    if (!open()) return go(at + 1); // finished: only looking back
+    let bad = wrongOnes();
+    if (!bad.length && s.questions.some(mustWatch)) return toast(t('Watch the video to the end to finish this lesson.'), true);
+    if (!bad.length && open() && s.questions.some(q => q.checked && !hidden.has(q.name))) {
+      if (!await save()) return;
+      for (const x of (await api('POST', `${base}/check`, { section: s.id })).wrong) wrong[x.name] = x.message;
+      bad = wrongOnes();
+    }
     if (bad.length) { nodes.get(bad[0].name).querySelector('input, select, textarea').focus(); return toast(t(bad.length === 1 ? 'One answer needs another look.' : '{n} answers need another look.', { n: bad.length }), true); }
     if (open() && !S.done.includes(s.id)) S.done.push(s.id);
     last && open() && watchOnly(S.def) ? finish() : go(at + 1);
-  } }, rest.length > 0 && h('div.card', null, rest.map(draw)),
-  h('div.go', null, at > 0 && h('button.btn', { type: 'button', onclick: () => go(at - 1) }, t('Back')), asks && h('button.btn', { type: 'button', onclick: async () => { if (await save()) toast(t('Saved. You can close this page and come back with the same link.')); } }, t('Save')),
-    h('button.btn.primary', null, (last ? '' : S.def.design.nextLabel) || t(only ? !open() ? last ? 'Back to the end' : 'Next lesson' : last ? 'Finish' : 'Mark complete and continue' : last ? 'Review answers' : asks ? 'Save and continue' : 'Continue'))));
-  const note = agencyNote && h('div.notice', null, h('strong', null, t('We asked for a few changes')), agencyNote.text), about = course() && lessonOf(s), label = about && [s.module, t(about.kind), length(s.minutes)].filter(Boolean).join(' · ');
+  }) }, rest.length > 0 && h('div.card', null, lead && asks && isInput(rest[0]) && h('header.asks', null, h('h2', null, t('Questions about this lesson')), s.questions.some(q => q.checked) && h('p.help', null, t('Your answers are checked before you go on.'))), rest.map(draw)),
+  open() && !S.done.includes(s.id) && s.questions.some(mustWatch) && h('p.help.mustwatch', { style: 'margin-top:14px' }, t('Watch the video to the end to finish this lesson.')),
+  h('div.go', null, at > 0 && h('button.btn', { type: 'button', onclick: () => go(at - 1) }, t('Back')), asks && open() && h('button.btn', { type: 'button', onclick: async () => { if (await save()) toast(t('Saved. You can close this page and come back with the same link.')); } }, t('Save')),
+    h('button.btn.primary', null, (last ? '' : S.def.design.nextLabel) || t(!open() ? last ? 'Back to the end' : 'Next lesson' : only ? last ? 'Finish' : 'Mark complete and continue' : last ? 'Review answers' : asks ? 'Save and continue' : 'Continue'))));
+  const note = agencyNote && h('div.notice', null, h('strong', null, t('We asked for a few changes')), agencyNote.text), about = course() && lessonOf(s), label = about && [s.module, t(about.kind), askText(about), length(s.minutes)].filter(Boolean).join(' · ');
   if (course()) frame(h('div.page', null, note, shown ? pageTitle(s.title, s.description, label) : s.description && h('p.lead', { style: 'margin:0 0 18px' }, s.description), form), shown ? h('div.stage', null, shown) : hero({ title: s.title, label, image: about.thumb || S.def.course?.cover, slim: true }));
   else frame(h('div.page', null, note, pageTitle(s.title, s.description, t('Section {x}', { x: letter(at) })), form));
   refresh();
+  if (!open()) for (const q of s.questions) if (isInput(q)) nodes.get(q.name)?.querySelectorAll('input, select, textarea, button').forEach(x => { x.disabled = true; });
   for (const q of s.questions) if (isInput(q) && (answered(S.data[q.name]) || q.name === problem)) showError(q);
 }
 
@@ -224,19 +243,21 @@ const answerCards = (bad, edit) => answers(S.def, S.data, S.files, S.client).map
   }))));
 
 function review() {
-  const list = problems(S.def, S.data), bad = new Map(list.map(p => [p.name, p.message]));
+  const hidden = hiddenNames(S.def, S.data), list = steps().flatMap(s => s.questions.filter(q => isInput(q) && !hidden.has(q.name) && check(q)).map(q => ({ section: s.id, name: q.name, message: check(q) }))), bad = new Map(list.map(p => [p.name, p.message]));
+  const left = course() && !editing ? steps().filter(s => !S.done.includes(s.id) && !list.some(p => p.section === s.id)) : [];
   const label = S.def.design.submitLabel || t('Submit my answers');
-  const submit = editing ? h('button.btn.primary', { type: 'button', onclick: async () => { if (await save()) location.href = page('admin') + '#/submission/' + S.staff; } }, 'Finish editing') : h('button.btn.primary', { type: 'button', disabled: bad.size > 0, onclick: async () => {
+  const submit = editing ? h('button.btn.primary', { type: 'button', onclick: async () => { if (await save()) location.href = page('admin') + '#/submission/' + S.staff; } }, 'Finish editing') : h('button.btn.primary', { type: 'button', disabled: bad.size + left.length > 0, onclick: async () => {
     submit.disabled = true; submit.textContent = t('Submitting');
     try {
       if (!await save()) throw new Error(t('Your latest answers have not saved yet. Check your connection and try again.'));
       await api('POST', `${base}/submit`);
       await load(); status(); scrollTo(0, 0); app.querySelector('h1').focus();
-    } catch (e) { toast(e.message, true); if (e.errors) review(); else { submit.disabled = false; submit.textContent = label; } }
+    } catch (e) { toast(e.message, true); if (e.status === 422) { for (const x of e.errors ?? []) wrong[x.name] = x.message; S.done = (await api('GET', base)).done; review(); } else { submit.disabled = false; submit.textContent = label; } }
   } }, label);
   frame(h('div.page', null, pageTitle(t('Review your answers'), t('Check everything below, then submit. You will still be able to read your answers afterwards.')),
     bad.size > 0 && h('div.notice.bad', { role: 'alert' }, h('strong', null, t(bad.size === 1 ? 'One answer needs fixing before you can submit' : '{n} answers need fixing before you can submit', { n: bad.size })),
       list.map(p => h('button.clear', { type: 'button', style: 'display:block', onclick: () => go(steps().findIndex(s => s.id === p.section), p.name) }, S.def.sections.flatMap(s => s.questions).filter(q => q.name === p.name).map(q => fill(q.label, S.data, S.client))[0]))),
+    left.length > 0 && h('div.notice', null, h('strong', null, t('Still to finish')), left.map(s => h('button.clear', { type: 'button', style: 'display:block', onclick: () => go(steps().indexOf(s)) }, s.title))),
     answerCards(bad, true), h('div.go', null, h('button.btn', { type: 'button', onclick: () => go(at - 1) }, t('Back')), submit)));
 }
 
@@ -265,7 +286,7 @@ function status() {
   const account = h('form', { onsubmit: async e => { e.preventDefault(); try { await api('POST', `${base}/account`, Object.fromEntries(new FormData(e.target))); location.href = page('portal'); } catch (x) { toast(x.message, true); } } },
     h('p', { style: 'margin-bottom:14px' }, t('Set a password to see all your forms and payments in one place.')), h('div.q', null, h('label', { for: 'newpw' }, t('New password')), h('p.help', null, t('At least 10 characters')), h('input', { id: 'newpw', name: 'password', type: 'password', autocomplete: 'new-password', minlength: 10, required: true })), h('div.go', null, h('button.btn.primary', null, t('Create a login'))));
   render(h('div.top', null, brand(d), h('span.grow'), headLinks(d), h('button.btn.copy', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, t('Copy my link'))),
-    h('main', null, h('div.page', null, pageTitle(f.title, f.message), f.blocks?.length > 0 && h('div.blocks.noprint', null, content(f.blocks, { data: S.data, client: S.client, widgets: parts.widgets })),
+    h('main', null, h('div.page', null, pageTitle(f.title, f.message), course() && h('div.go.noprint', { style: 'margin-bottom:20px' }, h('button.btn', { type: 'button', onclick: () => go(0) }, t('Watch again'))), f.blocks?.length > 0 && h('div.blocks.noprint', null, content(f.blocks, { data: S.data, client: S.client, widgets: parts.widgets })),
       h('section.card.noprint', null, h('h2', null, t('Where things stand')), S.submitted && h('p', null, t('Submitted {when}', { when: when(S.submitted) })),
         h('ol.track-status', null, order.map((s, i) => h(`li${i < now || S.status === 'complete' ? '.done' : i === now ? '.now' : ''}`, { 'aria-current': i === now ? 'step' : null }, t(STATUS[s]))))),
       pay && h('section.card.noprint', null, h('h2', null, payLabel), S.due && h('p.due', null, t('Amount due: {amount}', { amount: S.due.text })), f.payInfo && h('p.notetext', null, f.payInfo),
