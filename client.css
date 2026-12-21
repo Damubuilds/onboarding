@@ -18,7 +18,7 @@
 .steps [aria-current] { background: var(--tint); font-weight: 600; } .steps [aria-current] b { color: var(--primary); }
 main { padding: 44px 28px 90px; }
 .page { max-width: var(--width); margin: 0 auto; }
-.page > header { margin-bottom: 34px; } .page h1 { font-size: clamp(27px, 4vw, 36px); letter-spacing: -.02em; } .page h1:focus { outline: 0; }
+.page > header { margin-bottom: 34px; } .page h1 { font-size: clamp(27px, 4vw, 36px); letter-spacing: -.02em; } .page h1:focus { outline: 0; /* moved here by script for screen readers; it is not a control */ }
 .kicker { margin-bottom: 10px; font: 700 14px var(--mono); color: var(--primary); } .lead { margin-top: 12px; max-width: 62ch; color: var(--muted); font-size: 17px; }
 .card { padding: 38px; border: 1px solid var(--line); border-radius: 12px; background: #fff; } .card + .card { margin-top: 20px; } .card > h2 { font-size: 20px; margin-bottom: 14px; }
 .go { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 28px; } .go .primary { min-width: 190px; margin-left: auto; min-height: 50px; }
@@ -31,6 +31,8 @@ main { padding: 44px 28px 90px; }
 .rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 0; border-top: 1px solid var(--line); } .rows li > :first-child { flex: 1 1 200px; overflow-wrap: anywhere; } .rows small { display: block; color: var(--muted); } .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; } .two .q { margin: 0; }
 .foot { max-width: var(--width); margin: 60px auto 0; color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .menu, .phonecopy { display: none; }
+.portalnav { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 24px; border-bottom: 1px solid var(--line); } .portalnav :is(a, button) { min-height: 44px; padding: 10px 14px; border: 0; border-bottom: 3px solid transparent; background: none; font-weight: 600; color: var(--muted); text-decoration: none; } .portalnav :is(a, button):hover { color: var(--ink); } .portalnav [aria-current] { color: var(--ink); border-color: var(--primary); }
+.page > .block { margin-bottom: 20px; } .page > .block + .card, .card + .block { margin-top: 20px; } .page > .blocks + .card { margin-top: 32px; } dialog .q { margin-top: 18px; }
 
 @media (max-width: 960px) {
   .shell { grid-template-columns: minmax(0, 1fr); } .menu { display: inline-flex; }

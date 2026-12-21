@@ -3,6 +3,9 @@ import { INPUTS, BLOCKS, CHOICES, OPS, isInput, letter, checkDef, hiddenNames, r
 import { LANGUAGES } from './lang.js';
 import { headerBar, footerBar } from './parts.js';
 import { api, act, btn, f, publicUrl, pickFile, settings, shareForm, sheetImport } from './admin.js';
+import { CONTENT, FIELDS } from './blocks.js';
+import { blockEditor } from './studio.js';
+import { content } from './messages.js';
 
 let leave; // saves and unhooks the previous builder when you navigate away
 
@@ -72,6 +75,7 @@ export async function builder(app, id) {
     if (type === 'slider') Object.assign(q, { min: 0, max: 10 });
     if (type === 'note') q.text = 'Write something helpful here.';
     if (type === 'group') q.label = 'New group of questions';
+    if (type === 'banner') q.label = 'Your heading';
     commit(() => { section().questions.splice(index, 0, q); qi = index; tab = 'Question'; });
   }
 /** How many items move with item i: a group takes the questions under it. */
@@ -89,7 +93,7 @@ export async function builder(app, id) {
         ondragover: e => { e.preventDefault(); e.currentTarget.classList.add('over'); }, ondragleave: e => e.currentTarget.classList.remove('over'),
         ondrop: e => { e.preventDefault(); const [kind, v] = e.dataTransfer.getData('text/plain').split(':'); if (kind === 'move' && i !== si) commit(() => { const part = section().questions.splice(Number(v), span(Number(v))); def.sections[i].questions.push(...part); si = i; qi = def.sections[i].questions.length - part.length; }); else e.currentTarget.classList.remove('over'); } }, h('b', null, letter(i)), s.title),
         i === si && section().questions.some(q => q.type === 'group') && h('div.outline', null, section().questions.map((q, j) => q.type === 'group' && h('button', { type: 'button', 'aria-current': j === qi ? 'true' : null, onclick: () => { select(j); canvas.querySelector(`[data-i="${j}"]`)?.scrollIntoView({ block: 'center' }); } }, `${q.label || 'End of group'} (${span(j) - 1})`)))])),
-      h('div', { style: 'margin-top:10px' }, btn('Add section', () => commit(() => { def.sections.splice(si + 1, 0, { id: sectionId(), title: 'New section', description: '', questions: [] }); si++; qi = -1; tab = 'Section'; }), '.small')));
+      h('div', { style: 'margin-top:10px' }, btn('Add section', () => commit(() => { def.sections.splice(si + 1, 0, { id: sectionId(), title: 'New section', description: '', questions: [] }); si++; qi = -1; tab = 'Section'; }), '.small'), ' ', btn('Add content page', () => commit(() => { def.sections.splice(si + 1, 0, { id: sectionId(), title: 'New page', description: '', questions: [{ type: 'banner', name: nameFor('Banner'), label: 'Your heading', text: 'A page of its own between two sections. Add video, text, a web page or code from the left.' }] }); si++; qi = 0; tab = 'Question'; }), '.small')));
   }
 
   // ── Middle: the form itself ──
@@ -98,6 +102,8 @@ export async function builder(app, id) {
     const s = section(), top = canvas.scrollTop, client = { company: 'Example Company', name: 'Example Client' };
     const style = def.design.css && h('style', null, `@scope (.canvas) { ${def.design.css} }`), head0 = partDef(def.design.header), foot0 = partDef(def.design.footer_id);
     const frame = sheet => canvas.replaceChildren(...[style, head0 && h('div', { inert: true }, headerBar(head0)), sheet, foot0 && h('div', { inert: true }, footerBar(foot0))].filter(Boolean));
+    if (tab === 'Finish') return frame(h('div.sheet', { inert: true }, h('p.brand', null, 'Start page'), h('h3.sec', null, def.title), h('p', null, def.description), h('div.blocks', null, content(def.startBlocks, { widgets, client, builder: true })), h('div.item', null, h('p.muted', null, 'Their name, email and the Start button go here.')),
+      h('p.brand', { style: 'margin-top:40px' }, 'After they submit'), h('h3.sec', null, def.finish.title), h('p', null, def.finish.message), h('div.blocks', null, content(def.finish.blocks, { widgets, client, builder: true }))));
     const head = [h('p.brand', { style: 'margin-bottom:8px' }, `Section ${letter(si)}`), h('h3.sec', null, s.title), h('p', null, s.description), rulesOf(s.showIf).length > 0 && !preview && h('p.muted', { style: 'margin:-10px 0 16px' }, 'Shown only when its conditions are met.')];
     if (preview) {
       const hiddenNow = () => hiddenNames({ ...def, sections: def.sections.map(x => x === s ? { ...x, showIf: null } : x) }, previewData);
@@ -168,15 +174,12 @@ export async function builder(app, id) {
       const get = question, out = [];
       if (q.type === 'group') out.push(bind(get, 'label', 'Group heading', { hint: 'The questions below belong to this group until the next group. Empty the heading to end the group above instead.' }), bind(get, 'text', 'Description', { rows: 3 }), h('p.muted', null, 'Moving, duplicating or hiding the group does the same to its questions. Deleting it keeps them.'));
       else if (!isInput(q)) {
-        out.push(bind(get, 'label', 'Heading'));
-        if (q.type === 'note') out.push(bind(get, 'text', 'Text', { rows: 6 }));
-        else if (q.type === 'widget') out.push(bind(get, 'widget', 'Widget', { options: [['', 'Choose one'], ...saved('widget').map(w => [w.id, w.name])], show: v => v ?? '', parse: v => Number(v) || undefined, hint: 'Make and edit these under Widgets.' }));
-        else {
-          out.push(bind(get, 'url', 'Link', { placeholder: 'https://', hint: { video: 'YouTube, Vimeo or a direct video link.', embed: 'A page that allows embedding, such as a calendar or map.' }[q.type] }));
-          if (q.type !== 'embed') out.push(uploader({ image: 'image/*', video: 'video/*', audio: 'audio/*', pdf: '.pdf' }[q.type], url => commit(() => { question().url = url; })));
-          if (q.type === 'image') out.push(bind(get, 'help', 'Description for screen readers'));
-          if (['video', 'pdf', 'embed'].includes(q.type)) out.push(bind(get, 'height', 'Height in pixels', num));
+        for (const [key, label, o = {}] of FIELDS[q.type] ?? []) {
+          if (o.type === 'checkbox') out.push(h('label.check', null, h('input', { type: 'checkbox', checked: !!q[key], onchange: e => commit(() => { question()[key] = e.target.checked; }) }), label));
+          else out.push(bind(get, key, label, { ...o, ...(o.type === 'number' && num), ...(o.from && { show: v => v ?? '', parse: v => Number(v) || undefined }), options: o.from ? [['', 'Choose one'], ...saved('widget').map(w => [w.id, w.name])] : o.options && Object.entries(o.options) }));
+          if (o.upload) out.push(uploader(o.upload, url => commit(() => { question()[key] = url; })));
         }
+        if (q.type === 'note') out.push(h('p.muted', null, 'Use **bold** and [link text](https://...).'));
       } else {
         out.push(bind(get, 'label', 'Question', { rows: 2, hint: 'Use {{company}}, {{name}} or a field name in double braces to insert an answer.' }),
           f('Type', h('select', { value: q.type, onchange: e => commit(() => { const x = question(); x.type = e.target.value; if (CHOICES.includes(x.type)) x.options ??= ['Option 1', 'Option 2']; else delete x.options; }) }, Object.entries(INPUTS).map(([k, v]) => h('option', { value: k }, v)))),
@@ -209,14 +212,16 @@ export async function builder(app, id) {
     },
     Finish() {
       const x = () => def.finish, asked = type => def.sections.flatMap(s => s.questions).filter(q => q.type === type).map(q => [q.name, q.label.slice(0, 60)]);
-      return [bind(() => def, 'title', 'Form title'), bind(() => def, 'description', 'Start page text', { rows: 4 }), h('h2', null, 'After they submit'), bind(x, 'title', 'Heading'), bind(x, 'message', 'Message', { rows: 4 }), h('h2', null, 'Payment'), h('p.muted', null, 'Optional. Shown after submitting, with the methods you set up under Payments.'),
+      def.startBlocks ??= []; def.finish.blocks ??= [];
+      const more = list => blockEditor(list, CONTENT, { widgets: saved('widget') }, commit);
+      return [h('h2', null, 'Start page'), bind(() => def, 'title', 'Form title'), bind(() => def, 'description', 'Start page text', { rows: 4 }), more(def.startBlocks), h('h2', null, 'After they submit'), bind(x, 'title', 'Heading'), bind(x, 'message', 'Message', { rows: 4 }), more(def.finish.blocks), h('h2', null, 'Payment'), h('p.muted', null, 'Optional. Shown after submitting, with the methods you set up under Payments.'),
         bind(x, 'payLabel', 'What it is for', { placeholder: 'Onboarding deposit' }), h('div.grid2', null, bind(x, 'payAmount', 'Amount', { placeholder: '250.00' }), bind(x, 'payCurrency', 'Currency', { options: settings.currencies, show: v => v ?? 'USD' })), bind(x, 'payUrl', 'Or a payment link of your own', { placeholder: 'https://', hint: 'You then mark it paid yourself.' }), bind(x, 'payInfo', 'Other ways to pay', { rows: 3, hint: 'For example Zelle or bank transfer instructions.' }),
         h('h2', null, 'Booking'), h('p.muted', null, 'Optional. Turns a date answer into a booking request under Bookings, where you confirm or decline it.'),
         bind(x, 'bookDate', 'Date question', { options: [['', 'No booking'], ...asked('date')] }), h('div.grid2', null, bind(x, 'bookTime', 'Time question', { options: [['', 'None, 9:00'], ...asked('time')] }), bind(x, 'bookMinutes', 'Length in minutes', { ...num, placeholder: '60' }))];
     },
   };
   function drawRight() {
-    right.replaceChildren(issues.length ? h('ul.issues', { role: 'alert' }, issues.map(x => h('li', null, x))) : '', h('div.tabs', { role: 'tablist' }, Object.keys(PANELS).map(t => h('button', { type: 'button', role: 'tab', 'aria-selected': String(t === tab), onclick: () => { tab = t; drawRight(); } }, t))), h('div.stack', null, PANELS[tab]()));
+    right.replaceChildren(issues.length ? h('ul.issues', { role: 'alert' }, issues.map(x => h('li', null, x))) : '', h('div.tabs', { role: 'tablist' }, Object.keys(PANELS).map(t => h('button', { type: 'button', role: 'tab', 'aria-selected': String(t === tab), onclick: () => { const canvasToo = (tab === 'Finish') !== (t === 'Finish'); tab = t; drawRight(); if (canvasToo) drawCanvas(); } }, t))), h('div.stack', null, PANELS[tab]()));
   }
   function draw() { drawLeft(); drawCanvas(); drawRight(); }
 

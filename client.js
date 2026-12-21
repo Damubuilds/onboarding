@@ -1,8 +1,9 @@
-import { h, api, toast, copy, field, theme, when, safeUrl } from './ui.js';
+import { h, api, toast, copy, dialog, field, theme, when, safeUrl } from './ui.js';
 import { groupOf, isInput, answered, hiddenNames, openSections, checkAnswer, problems, answers, letter, EDITABLE, STATUS } from './rules.js';
 import { links, headerBar, footerBar, brand as logo } from './parts.js';
 import { t, setLang, lang } from './lang.js';
 import { API, page, key as keyOf } from './site.js';
+import { thread, composer, content } from './messages.js';
 
 const app = document.getElementById('app');
 const kind = location.pathname.split('/').at(-2), key = keyOf();
@@ -25,13 +26,18 @@ const pageTitle = (title, lead, kicker) => h('header', null, kicker && h('p.kick
 
 // ── Start page ────────────────────────────────────────────────
 async function start() {
-  const f = await api('GET', `/api/f/${key}`);
+  if (!key) {
+    const { slug } = await api('GET', '/api/f');
+    if (slug) return location.replace(page('f', slug));
+    throw Object.assign(new Error(t('There is no open form right now. Ask us for your link.')), { status: 404 });
+  }
+  const f = await api('GET', `/api/f/${encodeURIComponent(key)}`);
   dress(f, f.design);
   document.title = [f.title, f.design.brand].filter(Boolean).join(' | ');
   const err = h('p.err', { role: 'alert' });
   const input = (label, name, type, autocomplete, required) => h('div.q', null, h('label', { for: name }, label, required && h('span.req', null, t(' Required'))), h('input', { id: name, name, type, autocomplete, required }));
   render(!parts.header && h('div.top', null, brand(f.design), h('span.grow'), headLinks(f.design)),
-    h('main', null, h('div.page', null, pageTitle(f.title, f.description),
+    h('main', null, h('div.page', null, pageTitle(f.title, f.description), f.blocks.length > 0 && h('div.blocks', null, content(f.blocks, { widgets: parts.widgets })),
       h('form.card.q', { onsubmit: async e => {
         e.preventDefault();
         const btn = e.target.querySelector('.primary'); btn.disabled = true; err.textContent = '';
@@ -83,7 +89,7 @@ const counts = (s, hidden) => {
 };
 
 function progress() {
-  const list = steps(), n = list.length, done = list.filter(s => S.done.includes(s.id)).length, pct = Math.round(done / n * 100), style = S.def.design.progress;
+  const list = steps(), asking = list.filter(s => s.questions.some(isInput)), n = asking.length, done = asking.filter(s => S.done.includes(s.id)).length, pct = Math.round(done / n * 100), style = S.def.design.progress;
   const text = t('{done} of {n} sections done', { done, n });
   if (style === 'percent') return h('div.progress', null, h('span.percent', null, `${pct}%`), text);
   if (style === 'steps' || style === 'dots') return h('div.progress', null, h(style === 'dots' ? 'div.pips.dots' : 'div.pips', { 'aria-hidden': 'true' },
@@ -97,14 +103,21 @@ function sideList() {
     const c = counts(s, hidden), done = S.done.includes(s.id);
     return h('li', null, h(`button${c.bad ? '.bad' : done ? '.done' : ''}`, { type: 'button', 'aria-current': i === at ? 'step' : null, onclick: () => go(i) },
       h('b', null, letter(i)), h('span', null, s.title), h('small', null, c.bad ? t('Check') : done ? t('Done') : c.total ? `${c.filled}/${c.total}` : '')));
-  }), h('li', null, h('button', { type: 'button', 'aria-current': at === steps().length ? 'step' : null, onclick: () => go(steps().length) }, h('b', null), h('span', null, t('Review and submit')))), h('li.phonecopy', null, h('button', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, h('b', null), h('span', null, t('Copy my link')))));
+  }), h('li', null, h('button', { type: 'button', 'aria-current': at === steps().length ? 'step' : null, onclick: () => go(steps().length) }, h('b', null), h('span', null, t('Review and submit')))), h('li.phonecopy', null, h('button', { type: 'button', onclick: act(messages) }, h('b', null), h('span', null, t('Message us')))), h('li.phonecopy', null, h('button', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, h('b', null), h('span', null, t('Copy my link')))));
 }
 
+const act = fn => async () => { try { await fn(); } catch (x) { toast(x.message, true); } };
+/** The conversation, open to the client at any point of the form. */
+async function messages() {
+  const box = h('div'), draw = async () => { S.messages = (await api('GET', base)).messages; box.replaceChildren(thread(S.messages, S.def.design.brand)); };
+  await draw();
+  dialog(t('Messages'), h('div', null, box, composer(async text => { await api('POST', `${base}/message`, { text }); await draw(); })));
+}
 function frame(content) {
   const d = S.def.design, side = h('nav.side', { id: 'sections', 'aria-label': 'Form sections' }, sideList());
   saveLabel = h('span.save', { role: 'status' }, t(Object.keys(pending).length ? 'Saving' : 'Saved'));
   const menu = h('button.btn.menu', { type: 'button', 'aria-controls': 'sections', 'aria-expanded': 'false', onclick: () => menu.setAttribute('aria-expanded', side.classList.toggle('open')) }, t('Sections'));
-  render(h('div.top', null, menu, brand(d), headLinks(d), progress(), saveLabel, h('button.btn.copy', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, t('Copy my link'))),
+  render(h('div.top', null, menu, brand(d), headLinks(d), progress(), saveLabel, h('button.btn.copy', { type: 'button', onclick: act(messages) }, t('Message us')), h('button.btn.copy', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, t('Copy my link'))),
     h('div.shell', null, side, h('main', null, content, footer(d))));
 }
 
@@ -162,6 +175,7 @@ function section(problem) {
   };
   const redraw = q => { const old = nodes.get(q.name); old.replaceWith(draw(q)); refresh(); };
 
+  const asks = s.questions.some(isInput), last = at === steps().length - 1;
   const agencyNote = S.status === 'changes' && S.messages.findLast(m => m.kind === 'agency');
   const form = h('form', { novalidate: true, onsubmit: e => {
     e.preventDefault();
@@ -170,14 +184,14 @@ function section(problem) {
     if (!S.done.includes(s.id)) S.done.push(s.id);
     go(at + 1);
   } }, h('div.card', null, s.questions.map(draw)),
-  h('div.go', null, at > 0 && h('button.btn', { type: 'button', onclick: () => go(at - 1) }, t('Back')), h('button.btn', { type: 'button', onclick: async () => { if (await save()) toast(t('Saved. You can close this page and come back with the same link.')); } }, t('Save')),
-    h('button.btn.primary', null, (at === steps().length - 1 ? '' : S.def.design.nextLabel) || t(at === steps().length - 1 ? 'Review answers' : 'Save and continue'))));
+  h('div.go', null, at > 0 && h('button.btn', { type: 'button', onclick: () => go(at - 1) }, t('Back')), asks && h('button.btn', { type: 'button', onclick: async () => { if (await save()) toast(t('Saved. You can close this page and come back with the same link.')); } }, t('Save')),
+    h('button.btn.primary', null, (last ? '' : S.def.design.nextLabel) || t(last ? 'Review answers' : asks ? 'Save and continue' : 'Continue'))));
   frame(h('div.page', null, agencyNote && h('div.notice', null, h('strong', null, t('We asked for a few changes')), agencyNote.text), pageTitle(s.title, s.description, t('Section {x}', { x: letter(at) })), form));
   refresh();
   for (const q of s.questions) if (isInput(q) && (answered(S.data[q.name]) || q.name === problem)) showError(q);
 }
 
-const answerCards = (bad, edit) => answers(S.def, S.data, S.files, S.client).map((s, i) => h('section.card.review', null,
+const answerCards = (bad, edit) => answers(S.def, S.data, S.files, S.client).map(s => [s, steps().findIndex(x => x.id === s.id)]).map(([s, i]) => h('section.card.review', null,
   h('h2', null, s.title, edit && h('button.btn.quiet.noprint', { type: 'button', 'aria-label': `${t('Edit')} ${s.title}`, onclick: () => go(i) }, t('Edit'))),
   h('dl', null, s.rows.map((r, j) => {
     const message = bad.get(r.name);
@@ -206,7 +220,6 @@ function review() {
 function status() {
   saveLabel = null;
   const { design: d, finish: f } = S.def, order = ['submitted', 'review', 'approved', 'complete'], now = order.indexOf(S.status);
-  const text = h('textarea', { id: 'msg', rows: 3, maxlength: 5000 });
   const payLabel = f.payLabel || S.due?.label, pay = payLabel && !S.paid && (S.methods.length > 0 || safeUrl(f.payUrl) || f.payInfo);
   const payWith = m => async e => {
     e.target.disabled = true;
@@ -216,7 +229,7 @@ function status() {
   const account = h('form', { onsubmit: async e => { e.preventDefault(); try { await api('POST', `${base}/account`, Object.fromEntries(new FormData(e.target))); location.href = page('portal'); } catch (x) { toast(x.message, true); } } },
     h('p', { style: 'margin-bottom:14px' }, t('Set a password to see all your forms and payments in one place.')), h('div.q', null, h('label', { for: 'newpw' }, t('New password')), h('p.help', null, t('At least 10 characters')), h('input', { id: 'newpw', name: 'password', type: 'password', autocomplete: 'new-password', minlength: 10, required: true })), h('div.go', null, h('button.btn.primary', null, t('Create a login'))));
   render(h('div.top', null, brand(d), h('span.grow'), headLinks(d), h('button.btn.copy', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, t('Copy my link'))),
-    h('main', null, h('div.page', null, pageTitle(f.title, f.message),
+    h('main', null, h('div.page', null, pageTitle(f.title, f.message), f.blocks?.length > 0 && h('div.blocks.noprint', null, content(f.blocks, { data: S.data, client: S.client, widgets: parts.widgets })),
       h('section.card.noprint', null, h('h2', null, t('Where things stand')), S.submitted && h('p', null, t('Submitted {when}', { when: when(S.submitted) })),
         h('ol.track-status', null, order.map((s, i) => h(`li${i < now || S.status === 'complete' ? '.done' : i === now ? '.now' : ''}`, { 'aria-current': i === now ? 'step' : null }, t(STATUS[s]))))),
       pay && h('section.card.noprint', null, h('h2', null, payLabel), S.due && h('p.due', null, t('Amount due: {amount}', { amount: S.due.text })), f.payInfo && h('p.notetext', null, f.payInfo),
@@ -225,11 +238,7 @@ function status() {
         safeUrl(f.payUrl) && h('div.go', null, h('a.btn.primary', { href: f.payUrl, target: '_blank', rel: 'noopener' }, t('Go to payment')))),
       payLabel && S.paid && h('section.card.noprint', null, h('h2', null, payLabel), h('p', null, t('Payment received. Thank you.'))),
       h('section.card.noprint', null, h('h2', null, t('Messages')),
-        S.messages.length > 0 && h('ul.msgs', null, S.messages.map(m => h(m.kind === 'client' ? 'li.me' : 'li', null, h('small', null, `${m.kind === 'client' ? t('You') : d.brand}, ${when(m.at)}`), m.text))),
-        h('form', { onsubmit: async e => {
-          e.preventDefault();
-          try { await api('POST', `${base}/message`, { text: text.value }); await load(); status(); toast(t('Message sent')); } catch (x) { toast(x.message, true); }
-        } }, h('div.q', null, h('label', { for: 'msg' }, t('Write to us')), text), h('div.go', null, h('button.btn.primary', null, t('Send message')))),
+        thread(S.messages, d.brand), composer(async text => { await api('POST', `${base}/message`, { text }); await load(); status(); }),
         S.support && h('p.help', { style: 'margin-top:14px' }, t('Or email '), h('a', { href: `mailto:${S.support}` }, S.support))),
       S.canAccount && h('section.card.noprint', null, h('h2', null, t('Create a login')), account),
       h('div.go.noprint', { style: 'margin-bottom:20px' }, h('h2', null, t('Your answers')), h('div', { style: 'display:flex;gap:10px' }, h('button.btn', { type: 'button', onclick: () => print() }, t('Print')), h('a.btn', { href: `${API}${base}/pdf` }, t('Download PDF')))),
@@ -246,6 +255,7 @@ const editing = location.hash.startsWith('#edit'); // a team member correcting a
 try {
   if (kind === 'f') await start();
   else {
+    if (!key) throw Object.assign(new Error(t('This link is not complete. Open it again from the email we sent you.')), { status: 404 });
     await load();
     if (new URLSearchParams(location.search).has('paid')) {
       history.replaceState(null, '', `${location.pathname}?${key}`);
@@ -261,5 +271,5 @@ try {
     } else status();
   }
 } catch (e) {
-  app.replaceChildren(h('main', null, h('div.page', null, pageTitle(t('We could not open this form'), e.status ? e.message : t('Check your connection, then reload the page.')))));
+  app.replaceChildren(h('main', null, h('div.page', null, pageTitle(t('We could not open this form'), e.message), h('div.go', null, h('a.btn', { href: page('portal') }, t('Go to the client portal')), h('button.btn.primary', { type: 'button', onclick: () => location.reload() }, t('Try again'))))));
 }

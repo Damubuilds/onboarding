@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Page not found</title>
+<script>
+// Links written as /f/name still work: they become /f/?name
+var m = /^(.*\/)(f|r|p|portal)\/([\w-]+)\/?$/.exec(location.pathname);
+if (m) location.replace(m[1] + m[2] + '/?' + m[3] + location.hash);
+</script>
+<style>body{margin:0;font:17px/1.5 system-ui,sans-serif;color:#1b1b1a;background:#f4f4f2}main{max-width:34rem;margin:18vh auto 0;padding:0 24px}a{color:#b3140f}</style>
+</head>
+<body><main><h1>This page does not exist</h1><p>The link may be incomplete. Open it again from the email we sent you, or go to the <a href="/onboarding/portal/">client portal</a>.</p></main></body>
+</html>

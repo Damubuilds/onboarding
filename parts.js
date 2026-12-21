@@ -38,10 +38,11 @@ export function embedUrl(u = '') {
   return yt ? `https://www.youtube-nocookie.com/embed/${yt[1]}` : vm ? `https://player.vimeo.com/video/${vm[1]}` : sp ? `https://open.spotify.com/embed/${sp[1]}/${sp[2]}`
     : /^https:\/\/(www\.)?soundcloud\.com\//.test(u) ? `https://w.soundcloud.com/player/?url=${encodeURIComponent(u)}` : '';
 }
+// Players such as YouTube refuse to run unless they see which site they are on; strict-origin tells them that and never the private link
 const HEIGHT = { youtube: 420, vimeo: 420, spotify: 352, soundcloud: 166, pdf: 700, calendar: 650, map: 400, iframe: 500 };
 export function widgetBox(d, id, title = 'Widget') {
   const w = Number(d.width), ht = Number(d.height), style = `width:${w ? w + 'px' : '100%'};max-width:100%;`;
-  const frame = (src, sandbox, grow) => h('iframe', { src, title, sandbox, loading: 'lazy', 'data-grow': grow, scrolling: d.scroll === false ? 'no' : null, allow: 'fullscreen; encrypted-media; picture-in-picture', style: `${style}height:${ht || HEIGHT[d.kind] || 150}px` });
+  const frame = (src, sandbox, grow) => h('iframe', { src, title, sandbox, loading: 'lazy', referrerpolicy: 'strict-origin', 'data-grow': grow, scrolling: d.scroll === false ? 'no' : null, allow: 'fullscreen; encrypted-media; picture-in-picture', style: `${style}height:${ht || HEIGHT[d.kind] || (grow ? 40 : 150)}px` });
   if (d.kind === 'html') return sandbox(frame(undefined, undefined, !ht), d, !ht);
   if (d.kind === 'map' && d.url && !/^https?:/.test(d.url)) return frame(`https://maps.google.com/maps?q=${encodeURIComponent(d.url)}&output=embed`);
   const url = safeUrl(d.url);

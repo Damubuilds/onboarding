@@ -6,7 +6,7 @@ export const INPUTS = {
   radio: 'Single choice', checkbox: 'Multiple choice', select: 'Dropdown', rating: 'Rating', slider: 'Slider',
   date: 'Date', time: 'Time', file: 'File upload',
 };
-export const BLOCKS = { group: 'Question group', note: 'Text block', image: 'Image', video: 'Video', audio: 'Audio', pdf: 'PDF', embed: 'Embed', widget: 'Saved widget' };
+export const BLOCKS = { group: 'Question group', note: 'Text block', banner: 'Banner', image: 'Image', video: 'Video', audio: 'Audio', pdf: 'PDF', embed: 'Web page', html: 'Embed code', widget: 'Saved widget' };
 export const WIDGETS = { youtube: 'YouTube video', vimeo: 'Vimeo video', mp4: 'Video file (MP4)', mp3: 'Audio file (MP3)', spotify: 'Spotify', soundcloud: 'SoundCloud', pdf: 'PDF', calendar: 'Calendar or booking page', map: 'Map', iframe: 'Any web page', html: 'HTML, CSS and JavaScript' };
 export const CHOICES = ['radio', 'checkbox', 'select'];
 export const isInput = q => Object.hasOwn(INPUTS, q.type);
@@ -121,7 +121,7 @@ export function groupOf(section, index) {
 /** Every visible question with its answer, for review, print, CSV and notifications. */
 export function answers(def, data, files, client) {
   const hidden = hiddenNames(def, data);
-  return openSections(def, data).map(s => ({
+  return openSections(def, data).filter(s => s.questions.some(isInput)).map(s => ({ // pages with only content have no answers
     id: s.id, title: s.title,
     rows: s.questions.map((q, i) => ({ q, group: groupOf(s, i) })).filter(({ q }) => isInput(q) && !hidden.has(q.name))
       .map(({ q, group }) => ({ q, name: q.name, group: fill(group?.label ?? '', data, client), label: fill(q.label, data, client), answer: answerText(q, data, files) })),

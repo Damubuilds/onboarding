@@ -1,12 +1,14 @@
 // The client's own area: sign in, forms, payments, files and details.
 import { h, api, toast, theme, size, when, fileUrl } from './ui.js';
+import { thread, composer, content } from './messages.js';
 import { STATUS, EDITABLE } from './rules.js';
-import { headerBar, footerBar, widgetBox, brand } from './parts.js';
+import { headerBar, footerBar, brand } from './parts.js';
 import { t, setLang, lang } from './lang.js';
-import { key } from './site.js';
+import { key, page } from './site.js';
 
 const app = document.getElementById('app');
-let C; // how this portal looks and what it shows
+let C; // how this portal looks
+const slug = key(), query = slug ? '?portal=' + encodeURIComponent(slug) : '';
 
 const field = (label, name, type = 'text', auto, value, extra) => h('div.q', null, h('label', { for: name }, label), extra?.help && h('p.help', null, extra.help), h('input', { id: name, name, type, autocomplete: auto, value, required: extra?.required, minlength: extra?.min }));
 const title = text => h('header', null, h('h1', { tabindex: -1 }, text));
@@ -34,28 +36,34 @@ const choose = token => form(t('Choose a password'), [field(t('New password'), '
 
 async function home() {
   let me;
-  try { me = await api('GET', '/api/portal/me'); } catch (e) { if (e.status === 401) return signIn(); throw e; }
-  const card = (heading, rows, none) => h('section.card', null, h('h2', null, heading), rows.length ? h('ul.rows', null, rows) : h('p', null, none));
+  try { me = await api('GET', '/api/portal/me' + query); } catch (e) { if (e.status === 401) return signIn(); throw e; }
+  const card = (heading, rows, none) => h('section.card', null, h('h2', null, heading), rows.length ? h('ul.rows', null, rows) : h('p.notetext', null, none));
   const details = h('form', { onsubmit: async e => { e.preventDefault(); try { await api('PUT', '/api/portal/me', Object.fromEntries(new FormData(details))); toast(t('Details saved')); await home(); } catch (x) { toast(x.message, true); } } },
     h('div.two', null, field(t('Name'), 'name', 'text', 'name', me.name, { required: true }), field(t('Company'), 'company', 'text', 'organization', me.company), field(t('Phone'), 'phone', 'tel', 'tel', me.phone)),
     h('p.help', { style: 'margin:24px 0 12px' }, t('Leave the password empty to keep the current one.')), h('div.two', null, field(t('Current password'), 'current', 'password', 'current-password'), field(t('New password'), 'password', 'password', 'new-password', '', { min: 10 })), h('div.go', null, h('button.btn.primary', null, t('Save details'))));
+  const first = me.name.split(' ')[0] || me.email, { title: hello, welcome, pages, widgets } = me.portal;
   const BLOCKS = {
-    forms: () => card(t('Your forms'), me.forms.map(f => h('li', null, h('span', null, f.title, h('small', null, when(f.updated))), h('span', null, t(STATUS[f.status])), h('span', null, `${f.done}/${f.total}`), h(EDITABLE.includes(f.status) ? 'a.btn.primary' : 'a.btn', { href: '/r/' + f.token }, t(EDITABLE.includes(f.status) ? 'Continue' : 'Open')))), t('Nothing to fill in right now.')),
-    payments: () => card(t('Your payments'), me.payments.map(p => h('li', null, h('span', null, p.amount, h('small', null, when(p.at))), h('span', null, t(p.status)))), t('No payments yet.')),
-    files: () => card(t('Your files'), me.files.map(f => h('li', null, h('a', { href: fileUrl(f.id, f.token), target: '_blank', rel: 'noopener' }, f.name), h('span', null, size(f.size)))), t('No files yet.')),
-    profile: () => h('section.card', null, h('h2', null, t('Your details')), h('p', { style: 'margin-bottom:16px' }, me.email), details),
+    messages: x => h('section.card', null, h('h2', null, x || t('Messages')), thread(me.messages, C.def.design.brand), composer(async text => { await api('POST', '/api/portal/message', { text }); await home(); })),
+    forms: x => card(x || t('Your forms'), me.forms.map(f => h('li', null, h('span', null, f.title, h('small', null, when(f.updated))), h('span', null, t(STATUS[f.status])), h('span', null, `${f.done}/${f.total}`), h(EDITABLE.includes(f.status) ? 'a.btn.primary' : 'a.btn', { href: page('r', f.token) }, t(EDITABLE.includes(f.status) ? 'Continue' : 'Open')))), t('Nothing to fill in right now.')),
+    payments: x => card(x || t('Your payments'), me.payments.map(p => h('li', null, h('span', null, p.amount, h('small', null, when(p.at))), h('span', null, t(p.status)))), t('No payments yet.')),
+    files: x => card(x || t('Your files'), me.files.map(f => h('li', null, h('a', { href: fileUrl(f.id, f.token), target: '_blank', rel: 'noopener' }, f.name), h('span', null, size(f.size)))), t('No files yet.')),
+    profile: x => h('section.card', null, h('h2', null, x || t('Your details')), h('p', { style: 'margin-bottom:16px' }, me.email), details),
   };
-  render(h('button.btn', { type: 'button', onclick: async () => { try { await api('POST', '/api/portal/logout'); } catch { /* already signed out */ } signIn(); } }, t('Sign out')),
-    title(C.def.title === 'Welcome, {name}' ? t('Welcome, {name}', { name: me.name.split(' ')[0] || me.email }) : C.def.title.replace('{name}', me.name.split(' ')[0] || me.email)), C.def.welcome && h('p.lead', { style: 'margin:-20px 0 30px;white-space:pre-line' }, C.def.welcome),
-    (C.def.show ?? []).map(k => BLOCKS[k]?.()), (C.def.widgets ?? []).map(id => C.parts.widgets[id] && h('section.card', null, widgetBox(C.parts.widgets[id], id))));
+  const draw = () => {
+    const now = pages.find(p => p.id === location.hash.slice(1)) ?? pages[0], client = { name: first, company: me.company };
+    render(h('button.btn', { type: 'button', onclick: async () => { try { await api('POST', '/api/portal/logout'); } catch { /* already signed out */ } onhashchange = null; signIn(); } }, t('Sign out')),
+      now === pages[0] ? [title(hello === 'Welcome, {name}' ? t('Welcome, {name}', { name: first }) : hello.replace('{name}', first)), welcome && h('p.lead', { style: 'margin:-20px 0 30px;white-space:pre-line' }, welcome)] : title(t(now.title)),
+      pages.length > 1 && h('nav.portalnav', { 'aria-label': t('Pages') }, pages.map(p => h('a', { href: '#' + p.id, 'aria-current': p === now ? 'page' : null }, t(p.title)))),
+      now.blocks.map(b => { if (BLOCKS[b.type]) return BLOCKS[b.type](b.label); const [el] = content([b], { client, widgets }); return el && (b.type === 'banner' ? el : h('section.card', null, el)); }));
+  };
+  onhashchange = draw; draw();
 }
 
 try {
-  const slug = key();
-  C = await api('GET', '/api/portal/config' + (slug ? '?portal=' + encodeURIComponent(slug) : ''));
+  C = await api('GET', '/api/portal/config' + query);
   setLang(C.language); document.documentElement.lang = lang();
   theme(document.documentElement, C.def.design);
   document.title = C.def.design.brand;
   const token = /^#set=([\w-]+)/.exec(location.hash)?.[1];
   token ? choose(token) : await home();
-} catch (e) { app.replaceChildren(h('main', null, h('div.page', null, h('h1', null, e.status ? e.message : t('Check your connection, then reload the page.'))))); }
+} catch (e) { app.replaceChildren(h('main', null, h('div.page', null, h('h1', null, e.message), h('div.go', null, h('button.btn.primary', { type: 'button', onclick: () => location.reload() }, t('Try again')))))); }

@@ -7,6 +7,7 @@ import { timeline, bars } from './charts.js';
 import { builder } from './builder.js';
 import { logoEditor } from './logo.js';
 import { headers, footers, widgets, portals, pages } from './studio.js';
+import { inbox } from './inbox.js';
 import { scripts, payments, emailSettings, integrations, workflows, team, profile, general, sync } from './config.js';
 
 const app = document.getElementById('app');
@@ -117,27 +118,28 @@ export const dragRow = (fold, r) => ({ draggable: 'true', ondragstart: e => e.da
 const exportBtns = path => [['CSV', 'csv'], ['Excel', 'xlsx']].map(([label, as]) => h('a.btn', { href: `/api/admin/export/${path}${path.includes('?') ? '&' : '?'}as=${as}` }, `Export ${label}`));
 
 // ── Shell ─────────────────────────────────────────────────────
-const ICON = { calendar: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4', sync: 'M4 12a8 8 0 0114-5l2-2v6h-6l2-2a5 5 0 00-9 3M20 12a8 8 0 01-14 5l-2 2v-6h6l-2 2a5 5 0 009-3', home: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', form: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3', inbox: 'M3 13l3-9h12l3 9v7H3zM3 13h5l2 3h4l2-3h5', users: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-7 7-7s7 3 7 7M16 3a4 4 0 010 8M22 21c0-3-1.500-5.500-4-6.500', folder: 'M3 5h6l2 3h10v12H3z', card: 'M2 5h20v14H2zM2 10h20', chart: 'M4 20V10M10 20V4M16 20v-8M22 20H2',
+const ICON = { chat: 'M3 4h18v13H10l-5 4v-4H3zM8 9h8M8 13h5', calendar: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4', sync: 'M4 12a8 8 0 0114-5l2-2v6h-6l2-2a5 5 0 00-9 3M20 12a8 8 0 01-14 5l-2 2v-6h6l-2 2a5 5 0 009-3', home: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', form: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3', inbox: 'M3 13l3-9h12l3 9v7H3zM3 13h5l2 3h4l2-3h5', users: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-7 7-7s7 3 7 7M16 3a4 4 0 010 8M22 21c0-3-1.500-5.500-4-6.500', folder: 'M3 5h6l2 3h10v12H3z', card: 'M2 5h20v14H2zM2 10h20', chart: 'M4 20V10M10 20V4M16 20v-8M22 20H2',
   pen: 'M4 20l1-5L16 4l4 4L9 19z', poll: 'M4 5h16M4 12h10M4 19h6', door: 'M5 21V3h14v18M3 21h18M15 12h.1', top: 'M3 4h18v16H3zM3 9h18', foot: 'M3 4h18v16H3zM3 15h18', plug: 'M9 3v6M15 3v6M6 9h12v3a6 6 0 01-12 0zM12 18v4', page: 'M6 2h8l5 5v15H6zM14 2v5h5', image: 'M3 4h18v16H3zM3 17l5-5 4 4 3-3 6 5M15 9h.1', code: 'M8 6l-6 6 6 6M16 6l6 6-6 6', mail: 'M2 5h20v14H2zM2 6l10 8L22 6', link: 'M10 14a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1M14 10a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1', flow: 'M3 3h6v6H3zM15 15h6v6h-6zM6 9v9h9', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6', box: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10' };
 function icon(name) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'icon'); p.setAttribute('d', ICON[name]); s.append(p); return s; }
 const NAV = [
-  ['Main menu', [['', 'Dashboard', 'home'], ['forms', 'My Forms', 'form'], ['submissions', 'Submissions', 'inbox'], ['contacts', 'CRM / Contacts', 'users'], ['bookings', 'Bookings', 'calendar'], ['files', 'File Manager', 'folder'], ['payments', 'Payments', 'card'], ['analytics', 'Analytics', 'chart']]],
+  ['Main menu', [['', 'Dashboard', 'home'], ['forms', 'My Forms', 'form'], ['submissions', 'Submissions', 'inbox'], ['inbox', 'Inbox', 'chat'], ['contacts', 'CRM / Contacts', 'users'], ['bookings', 'Bookings', 'calendar'], ['files', 'File Manager', 'folder'], ['payments', 'Payments', 'card'], ['analytics', 'Analytics', 'chart']]],
   ['Builder tools', [['builder', 'Form Builder', 'pen'], ['surveys', 'Survey Builder', 'poll'], ['portals', 'Portal Builder', 'door'], ['headers', 'Headers', 'top'], ['footers', 'Footers', 'foot'], ['widgets', 'Widgets', 'box'], ['pages', 'Custom Pages', 'page'], ['logo', 'Logo Editor', 'image']]],
   ['Settings', [['scripts', 'Google Scripts', 'code', 1], ['email', 'Email Settings', 'mail', 1], ['integrations', 'Integrations', 'link', 1], ['sync', 'Airtable and Sheets', 'sync', 1], ['workflows', 'Workflows', 'flow', 1], ['team', 'Team', 'users', 1], ['settings', 'General Settings', 'gear', 1]]],
 ];
 const PARENT = { submission: 'submissions', contact: 'contacts', stats: 'forms' };
 const remembered = k => { try { return localStorage.getItem(k); } catch { return null; } };
 
-function signIn() {
-  const pw = h('input', { type: 'password', id: 'pw', autocomplete: 'current-password', required: true }), email = h('input', { id: 'email', autocomplete: 'username', value: 'admin' }), err = h('p.err', { role: 'alert' });
+function signIn(problem = '') {
+  const pw = h('input', { type: 'password', id: 'pw', autocomplete: 'current-password', required: true }), email = h('input', { id: 'email', autocomplete: 'username' }), err = h('p.err', { role: 'alert' }, problem);
   document.querySelectorAll('dialog').forEach(d => d.close());
   app.replaceChildren(h('form.login', { onsubmit: async e => {
     e.preventDefault();
     try { await call('POST', '/api/login', { email: email.value, password: pw.value }); await boot(); } catch (x) { err.textContent = x.message; pw.select(); }
-  } }, h('h1', null, 'Admin sign in'), h('div.q', null, h('label', { for: 'email' }, 'Email'), email), h('div.q', null, h('label', { for: 'pw' }, 'Password'), pw, err), h('button.btn.primary', null, 'Sign in'), h('p.muted', null, 'Are you a client? ', h('a', { href: page('portal') }, 'Go to the client portal'))));
-  pw.focus();
+  } }, h('h1', null, 'Admin sign in'), h('div.q', null, h('label', { for: 'email' }, 'Email or user name'), email), h('div.q', null, h('label', { for: 'pw' }, 'Password'), pw, check('Show password', { onchange: e => { pw.type = e.target.checked ? 'text' : 'password'; } }), err), h('button.btn.primary', null, 'Sign in'),
+    h('button.btn.quiet', { type: 'button', onclick: act(async () => { if (!email.value.includes('@')) { email.focus(); throw new Error('Type your email first.'); } await call('POST', '/api/login/link', { email: email.value }); toast('If that email has an account, a sign-in link is on its way.'); }) }, 'Email me a sign-in link'), h('p.muted', null, 'Are you a client? ', h('a', { href: page('portal') }, 'Go to the client portal'))));
+  email.focus();
 }
-const help = () => dialog('Help', h('div.stack', null, [['Send a form to a client', 'Press Create, then Invite a client. Choose only the sections they need, and send the private link.'], ['Change a form', 'Open it in the Form Builder. Edits save on their own but clients see them only after you press Publish.'], ['Ask for corrections', 'Open the submission, set the status to Changes requested and write what is missing. The form reopens for the client.'], ['Get paid', 'Add your Stripe, PayPal, Zelle or bank details under Payments, then set an amount on the form under Finish.'], ['Send email', 'Set up Email Settings (SMTP) or Google Scripts. Without one of them you copy links and send them yourself.']].map(([t, d]) => h('div', null, h('strong', null, t), h('p', null, d))), h('p.muted', null, 'In the builder: Ctrl+Z undoes, Ctrl+Shift+Z redoes.')));
+const help = () => dialog('Help', h('div.stack', null, [['Send a form to a client', 'Press Create, then Invite a client. Choose only the sections they need, and send the private link.'], ['Change a form', 'Open it in the Form Builder. Edits save on their own but clients see them only after you press Publish.'], ['Ask for corrections', 'Open the submission, set the status to Changes requested and write what is missing. The form reopens for the client.'], ['Get paid', 'Add your Stripe, PayPal, Zelle or bank details under Payments, then set an amount on the form under Finish.'], ['Send email', 'Set up Email Settings (SMTP) or Google Scripts. Without one of them you copy links and send them yourself.'], ['Talk to clients', 'Everything clients write lands in the Inbox. Press Forwarding there to get it by email too.'], ['Add video, banners or web pages', 'In the Form Builder use Content on the left, or Add content page. Portals and Custom Pages have the same blocks.']].map(([t, d]) => h('div', null, h('strong', null, t), h('p', null, d))), h('p.muted', null, 'In the builder: Ctrl+Z undoes, Ctrl+Shift+Z redoes.')));
 
 async function bell(button) {
   const { events } = await api('GET', 'bell');
@@ -157,7 +159,7 @@ function searchBox() {
 export function show(title, actions, ...body) {
   const page = location.hash.slice(2).split('/')[0], here = PARENT[page] ?? page, groups = NAV.map(([name, items]) => [name, items.filter(x => !x[3] || isAdmin())]).filter(x => x[1].length), entry = groups.flatMap(g => g[1].map(x => [g[0], ...x])).find(x => x[1] === here);
   const me = settings.me, bellBtn = h('button.btn.quiet.bell', { type: 'button', onclick: act(e => bell(bellBtn)) }, 'Notifications');
-  api('GET', 'bell').then(({ unread }) => unread && bellBtn.append(h('b', { 'aria-label': `${unread} new` }, unread > 99 ? '99+' : unread))).catch(() => {});
+  api('GET', 'bell').then(({ unread, inbox: waiting }) => { const badge = n => h('b', { 'aria-label': `${n} new` }, n > 99 ? '99+' : n); if (unread) bellBtn.append(badge(unread)); if (waiting) app.querySelector('.rail a[href="#/inbox"]')?.append(badge(waiting)); }).catch(() => {});
   document.title = `${title} | ${settings.agency || 'Onboarding'}`;
   // On a phone .small means the menu is open, so start closed there and close it after a tap
   const phone = matchMedia('(max-width: 820px)').matches, frame = h(remembered('rail') === 'small' && !phone ? 'div.frame.small' : 'div.frame', { onclick: e => { if (matchMedia('(max-width: 820px)').matches && e.target.closest('.rail a')) frame.classList.remove('small'); } },
@@ -184,7 +186,7 @@ function createNew(only) {
   const make = async body => { const { id } = await api('POST', 'forms', body); d.close(); location.hash = '#/form/' + id; };
   const card = (title, text, fn) => h('button.choicecard', { type: 'button', onclick: act(fn) }, h('strong', null, title), h('span', null, text));
   const d = dialog('Create new', h('div.stack', null,
-    h('div.cards3', null, only !== 'survey' && card('Blank form', 'Start with an empty page', () => make({ def: blank() })), card('Blank survey', 'Steps that branch on the answers', () => make({ def: blank('Untitled survey'), kind: 'survey' })), !only && card('Client portal', 'A sign-in area for clients', () => { d.close(); location.hash = '#/portals/new'; }), !only && card('Invite a client', 'Send a form by private link', () => { d.close(); invite(); }), !only && card('Custom page', 'HTML, CSS and JavaScript', () => { d.close(); location.hash = '#/pages/new'; })),
+    h('div.cards3', null, only !== 'survey' && card('Blank form', 'Start with an empty page', () => make({ def: blank() })), card('Blank survey', 'Steps that branch on the answers', () => make({ def: blank('Untitled survey'), kind: 'survey' })), !only && card('Client portal', 'A sign-in area for clients', () => { d.close(); location.hash = '#/portals/new'; }), !only && card('Invite a client', 'Send a form by private link', () => { d.close(); invite(); }), !only && card('Custom page', 'Banners, video, text, forms or your own code', () => { d.close(); location.hash = '#/pages/new'; })),
     h('h3', null, 'Start from a template'), h('div.cards3', null, Object.entries(TEMPLATES).map(([name, [text, body]]) => card(name, text, () => make(body()))))));
 }
 
@@ -196,9 +198,10 @@ const minutes = m => m == null ? 'None yet' : m < 1 ? 'Under 1 min' : m < 90 ? `
 async function dashboard() {
   const d = await api('GET', 'dashboard'), n = s => d.counts[s] ?? 0;
   const line = r => h('tr', null, h('td', null, h('a', { href: '#/submission/' + r.id }, who(r)), h('small', null, r.form)), h('td', null, tag(r.status)), h('td', null, when(r.submitted && r.status === 'submitted' ? r.submitted : r.updated)));
-  const hello = settings.me.name ? `Welcome back, ${settings.me.name.split(' ')[0]}` : 'Dashboard';
-  show(hello, null,
-    h('div.figures', null, stat('Forms', d.forms, h('small', null, 'Not archived'), '#/forms'), stat('Submissions', d.submissions, change(d.now.submitted, d.before.submitted), '#/submissions'), stat('Contacts', d.contacts, change(d.now.contacts, d.before.contacts), '#/contacts'), stat('Revenue, 30 days', d.now.revenue, h('small', null, `${d.before.revenue} the 30 days before`), '#/payments'), stat('Files stored', size(d.storage), settings.quotaMb > 0 && h('small', null, `of ${size(settings.quotaMb * 1048576)}`), '#/files')),
+  const todo = isAdmin() ? [[!settings.agency, 'Enter your company name', 'settings'], [!settings.me.email.includes('@'), 'Add your email, so you can sign in with it', 'profile'], [!settings.mailReady, 'Connect your Gmail, so invitations and alerts go out by email', 'scripts'], [!settings.notifyEmail && !settings.inboxEmail, 'Choose where alerts and messages are sent', 'email'], [!d.published, 'Publish a form', 'forms'], [!d.submissions, 'Invite your first client', 'contacts']].filter(x => x[0]) : [];
+  show('Dashboard', null,
+    todo.length > 0 && h('section.panel', { style: 'margin-bottom:18px' }, h('h2', null, 'Before you send your first form'), h('ul.statuses', null, todo.map(([, text, to]) => h('li', null, h('a', { href: '#/' + to }, text))))),
+    h('div.figures', null, stat('Forms', d.forms, h('small', null, 'Not archived'), '#/forms'), stat('Submissions', d.submissions, change(d.now.submitted, d.before.submitted), '#/submissions'), stat('Unread messages', d.inbox, h('small', null, 'In the inbox'), '#/inbox'), stat('Contacts', d.contacts, change(d.now.contacts, d.before.contacts), '#/contacts'), stat('Revenue, 30 days', d.now.revenue, h('small', null, `${d.before.revenue} the 30 days before`), '#/payments'), stat('Files stored', size(d.storage), settings.quotaMb > 0 && h('small', null, `of ${size(settings.quotaMb * 1048576)}`), '#/files')),
     h('section.panel', null, h('h2', null, 'Quick actions'), h('div.row', null, btn('Invite a client', () => invite(), '.primary'), btn('Create a form', () => createNew('form')), h('a.btn', { href: '#/submissions' }, 'View submissions'), btn('Add a contact', () => editContact(undefined, id => { location.hash = '#/contact/' + id; })), h('a.btn', { href: '#/files' }, 'Manage files'), h('a.btn', { href: '#/pages/new' }, 'New page'))),
     h('div.cols', null, h('div', null,
       h('section.panel', null, h('h2', null, 'Submissions, last 30 days'), timeline(d.series, 'Submissions')),
@@ -276,7 +279,7 @@ async function submissions(status = '') {
     h('div.filters', null, h('label', null, 'Search', el.q), h('label', null, 'Status', el.status), h('label', null, 'Form', el.form), h('label', null, 'Payment', el.paid), h('label', null, 'From', el.from), h('label', null, 'To', el.to)), fold.bar, bulk, out);
   await load();
 }
-const mailRows = mails => mails.length ? h('ul.feed', null, mails.map(m => h(m.status === 'sent' ? 'li' : 'li.alert', null, h('small', null, `${{ sent: 'Sent', sending: 'Sending', retrying: 'Will be tried again', failed: 'Failed' }[m.status]}, ${when(m.created)}`), m.subject, m.recipient && ` to ${m.recipient}`, m.error && h('small', null, m.error)))) : h('p.muted', null, 'No emails yet.');
+const mailRows = mails => mails.length ? h('ul.feed', null, mails.map(m => h(['sent', 'waiting'].includes(m.status) ? 'li' : 'li.alert', null, h('small', null, `${{ sent: 'Sent', sending: 'Sending', waiting: 'Waits until email is set up', retrying: 'Will be tried again', failed: 'Failed' }[m.status]}, ${when(m.created)}`), m.subject, m.recipient && ` to ${m.recipient}`, m.error && h('small', null, m.error)))) : h('p.muted', null, 'No emails yet.');
 
 async function submission(id) {
   const r = await api('GET', 'responses/' + id), c = r.contact, again = () => submission(id);
@@ -291,7 +294,7 @@ async function submission(id) {
       answers(r.def, r.data, r.files, c).map(s => h('section.panel.answers', null, h('h2', null, s.title), h('p.muted', null, `${s.rows.filter(x => x.answer).length} of ${s.rows.length} answered`),
         h('dl', null, s.rows.map((x, i) => [x.group && x.group !== s.rows[i - 1]?.group && h('h3.groupname', null, x.group), h(x.answer ? 'div' : 'div.unanswered', null, h('dt', null, x.label), x.answer ? h('dd', null, x.q.type === 'file' ? r.files.filter(y => r.data[x.name].includes(y.id)).map(y => h('div', null, h('a', { href: fileUrl(y.id, r.token), target: '_blank', rel: 'noopener' }, y.name), ` ${size(y.size)}`)) : x.answer) : h('dd.none', null, 'No answer'))]))))),
     h('div', null,
-      h('section.panel.stack', null, h('div.row', null, tag(r.status), h('span.muted', null, `${r.done.length} of ${r.def.sections.length} sections done`)), h('p', null, h('a', { href: '#/contact/' + c.id }, c.name || c.email), h('br'), c.email.includes('@') && h('a', { href: 'mailto:' + c.email }, c.email)), h('p.muted', null, r.submitted ? `Submitted ${when(r.submitted)}` : `Started ${when(r.created)}`, r.submitted && r.opened && `, ${minutes((new Date(r.submitted) - new Date(r.opened)) / 60000)} after opening`),
+      h('section.panel.stack', null, h('div.row', null, tag(r.status), h('span.muted', null, `${r.done.length} of ${r.def.sections.length} sections done`)), h('p', null, h('a', { href: '#/contact/' + c.id }, c.name || c.email), h('br'), c.email.includes('@') && h('a', { href: 'mailto:' + c.email }, c.email)), h('p', null, h('a', { href: '#/inbox/' + c.id }, 'Open the conversation')), h('p.muted', null, r.submitted ? `Submitted ${when(r.submitted)}` : `Started ${when(r.created)}`, r.submitted && r.opened && `, ${minutes((new Date(r.submitted) - new Date(r.opened)) / 60000)} after opening`),
         f('Status', status, 'Changes requested reopens the form for the client.'), f('Message to the client', msg),
         h('div.row', null, btn('Update status', async () => { await api('PATCH', 'responses/' + id, { status: status.value, message: msg.value }); toast('Status updated'); await again(); }, '.primary'), btn('Send message only', async () => { await api('POST', `responses/${id}/message`, { text: msg.value }); toast(settings.mailReady ? 'Message posted and emailed' : 'Posted to their page. Email is not set up, so let them know.'); await again(); }))),
       (r.due || r.def.finish.payLabel) && h('section.panel.stack', null, h('h2', null, 'Payment'), h('p', null, r.due ? `${r.due.label}: ${r.due.text}` : r.def.finish.payLabel, ' ', h(r.paid ? 'span.tag.live' : 'span.tag', null, r.paid ? 'Paid' : 'Not paid')), r.payments.map(p => h('p.muted', null, `${p.text}, ${p.label}, ${p.status}, ${when(p.updated)}`)),
@@ -334,7 +337,7 @@ async function contacts() {
 async function contact(id) {
   const c = await api('GET', 'contacts/' + id), real = c.email.includes('@');
   const loginLink = async () => { const url = publicUrl((await api('POST', `contacts/${id}/login`)).path); dialog('Sign-in link', h('div.stack', null, h('p', null, `Send this only to ${c.email}. It lets them choose a password for the client portal, works once and lasts 3 days.`), f('Link', h('input', { value: url, readonly: true, onfocus: e => e.target.select() })), localOnly(url)), [btn('Copy link', () => copy(url), '.primary')]); };
-  show(c.name || c.email, [btn('Delete', () => sure('Delete this contact?', `${c.email} will be deleted for good.`, 'Delete for good', async () => { await api('DELETE', 'contacts/' + id); location.hash = '#/contacts'; }), '.danger'), real && btn('Portal sign-in link', loginLink), real && btn('Edit', () => editContact(c, () => contact(id))), real && btn('Invite', () => invite(c.id), '.primary')],
+  show(c.name || c.email, [btn('Delete', () => sure('Delete this contact?', `${c.email} will be deleted for good.`, 'Delete for good', async () => { await api('DELETE', 'contacts/' + id); location.hash = '#/contacts'; }), '.danger'), real && btn('Portal sign-in link', loginLink), h('a.btn', { href: '#/inbox/' + id }, 'Message'), real && btn('Edit', () => editContact(c, () => contact(id))), real && btn('Invite', () => invite(c.id), '.primary')],
     h('div.cols', null, h('div', null, h('section.panel', null, h('h2', null, 'Forms'), c.responses.length ? table(['Form', 'Status', 'Last activity'], c.responses.map(r => h('tr', null, h('td', null, h('a', { href: '#/submission/' + r.id }, r.form)), h('td', null, tag(r.status)), h('td', null, when(r.updated))))) : h('p.muted', null, 'Not invited to anything yet.')), h('section.panel', null, h('h2', null, 'Activity'), feed(c.events))),
       h('div', null, h('section.panel.answers', null, h('h2', null, 'Details'), h('dl', null, [['Email', c.email], ['Company', c.company], ['Phone', c.phone], ['Tags', c.tags.join(', ')], ['Client portal', c.login ? `Has a password${c.last_login ? `, last signed in ${when(c.last_login)}` : ''}` : 'No password yet'], ...Object.entries(c.fields)].filter(x => x[1]).map(([k, v]) => [h('dt', null, k), h('dd', null, v)]))), h('section.panel', null, h('h2', null, 'Emails sent'), mailRows(c.mails)))));
 }
@@ -454,18 +457,20 @@ async function bookings() {
 
 // ── Router ────────────────────────────────────────────────────
 const lastForm = async () => { const [latest] = (await api('GET', 'forms')).filter(x => x.kind === 'form' && !x.archived); if (latest) location.replace('#/form/' + latest.id); else { await forms(); createNew('form'); } };
-const VIEWS = { '': dashboard, submissions, submission, contacts, contact, bookings, sync, forms: () => forms(), surveys: () => forms('', 'survey'), builder: lastForm, stats, files, analytics, payments,
+const VIEWS = { '': dashboard, inbox, submissions, submission, contacts, contact, bookings, sync, forms: () => forms(), surveys: () => forms('', 'survey'), builder: lastForm, stats, files, analytics, payments,
   portals, headers, footers, widgets, pages, scripts, email: emailSettings, integrations, workflows, team, profile, settings: general, form: id => builder(app, id), logo: () => logoEditor(show) };
 export async function route() {
   const [page, id] = location.hash.slice(2).split('/');
   try { await (VIEWS[page] ?? dashboard)(id); }
-  catch (e) { if (e.status !== 401) show('Something went wrong', btn('Try again', route), h('p', null, e.message)); }
+  catch (e) { if (e.status !== 401) show('This screen did not load', btn('Try again', route), h('p', null, e.message)); }
 }
 async function boot() {
   app.replaceChildren(h('p.loading', { role: 'status' }, 'Loading'));
-  try { await refresh(); } catch (e) { if (e.status === 401) return; app.replaceChildren(h('p.loading', null, 'The app did not answer. Check it is running, then reload.')); return; }
+  const token = /^#signin=([\w-]+)/.exec(location.hash)?.[1]; // a sign-in link: used once, then gone from the address
+  if (token) { history.replaceState(null, '', location.pathname + '#/'); try { await call('POST', '/api/login/token', { token }); } catch (e) { return signIn(e.message); } }
+  try { await refresh(); } catch (e) { if (e.status === 401) return; app.replaceChildren(h('div.loading', null, h('p', null, e.message), h('p', null, btn('Try again', boot, '.primary')))); return; }
   await route();
 }
-addEventListener('hashchange', () => { document.querySelectorAll('dialog').forEach(d => d.close()); route(); });
+addEventListener('hashchange', () => { document.querySelectorAll('dialog').forEach(d => d.close()); if (settings.me) route(); else boot(); });
 addEventListener('click', e => document.querySelectorAll('details.user[open]').forEach(d => { if (!d.contains(e.target) || e.target.closest('a')) d.open = false; }));
 boot();

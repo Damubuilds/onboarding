@@ -1,6 +1,6 @@
 // DOM helpers and the one question renderer used by both the client portal and the builder.
 import { INPUTS, fill, otherKey, answered } from './rules.js';
-import { widgetBox, embedUrl } from './parts.js';
+import { widgetBox, embedUrl, links } from './parts.js';
 import { t } from './lang.js';
 import { API, page } from './site.js';
 
@@ -26,11 +26,18 @@ const keep = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStor
 /** Your sign-in, sent by the page itself. The admin's and a client's are kept apart. */
 export const signedIn = () => Object.fromEntries([['x-session', kept('session')], ['x-client', kept('client')]].filter(x => x[1]));
 export async function api(method, url, body, file) {
-  const res = await fetch(API + url, {
-    method,
-    headers: { ...(file ? { 'x-file-name': encodeURIComponent(file.name) } : { 'Content-Type': 'application/json' }), ...signedIn() },
-    body: file ?? (method === 'GET' ? undefined : JSON.stringify(body ?? {})),
-  });
+  let res;
+  // Reading is tried three times: a server that was asleep, or a dropped connection, should not show as an outage
+  for (let tries = method === 'GET' ? 3 : 1; tries--;) {
+    res = await fetch(API + url, {
+      method,
+      headers: { ...(file ? { 'x-file-name': encodeURIComponent(file.name) } : { 'Content-Type': 'application/json' }), ...signedIn() },
+      body: file ?? (method === 'GET' ? undefined : JSON.stringify(body ?? {})),
+    }).catch(() => null);
+    if (res && res.status < 500) break;
+    if (tries) await new Promise(r => setTimeout(r, 2500 - tries * 1000));
+  }
+  if (!res) throw new Error(t('We could not reach the server. Check your connection and try again.'));
   const out = await res.json().catch(() => ({}));
   if (url === '/api/logout' || (res.status === 401 && !url.startsWith('/api/portal'))) keep('session');
   if (url === '/api/portal/logout' || (res.status === 401 && url.startsWith('/api/portal'))) keep('client');
@@ -79,12 +86,15 @@ export function when(iso) {
 }
 
 export const FONTS = ['Inter', 'Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Poppins', 'Raleway', 'Work Sans', 'Source Serif 4'];
+/** White or near-black, whichever reads best on this colour. */
+function textOn(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= 4.5 ? '#fff' : '#161616';
+}
 export function theme(el, design) {
   const hex = /^#[0-9a-f]{6}$/i.test(design.primary) ? design.primary : '#dc2626';
-  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   el.style.setProperty('--primary', hex);
-  el.style.setProperty('--on-primary', 1.05 / (lum + 0.05) >= 4.5 ? '#fff' : '#161616');
+  el.style.setProperty('--on-primary', textOn(hex));
   if (/^#[0-9a-f]{6}$/i.test(design.background)) el.style.setProperty('--page', design.background);
   const image = safeUrl(design.backgroundImage);
   el.style.setProperty('--pageimage', image ? `url("${image.replace(/["\\]/g, encodeURIComponent)}")` : 'none');
@@ -95,23 +105,49 @@ export function theme(el, design) {
 }
 
 /** Links people type or upload: https only, or files and pages of this site. */
-export const safeUrl = u => /^https:\/\/\S+$/.test(u ?? '') ? u : /^\/files\/[\w-]+$/.test(u ?? '') ? API + u : /^\/p\/[\w-]+$/.test(u ?? '') ? page('p', u.slice(3)) : '';
+export const safeUrl = u => /^https:\/\/\S+$/.test(u ?? '') ? u : /^\/files\/[\w-]+$/.test(u ?? '') ? API + u : /^\/[pf]\/[\w-]+$/.test(u ?? '') ? page(u[1], u.slice(3)) : '';
 export const fileUrl = (id, token) => `${API}/files/${id}${token ? '?t=' + token : ''}`;
 
+/** Text with **bold**, [links](https://...) and plain web addresses. Everything else stays text. */
+export const rich = text => String(text ?? '').split(/(\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\)|https:\/\/[^\s<>()]+[^\s<>().,;:!?])/).map((x, i) => {
+  if (i % 2 === 0) return x;
+  if (x.startsWith('**')) return h('strong', null, x.slice(2, -2));
+  const [, label, to] = /^\[(.+)\]\((.+)\)$/.exec(x) ?? [, x, x];
+  return links([{ label, url: to }])[0] ?? label;
+});
+const RATIO = ['16/9', '9/16', '1/1', '4/3'];
+function player(q, url, frame) {
+  const embed = embedUrl(url), ratio = RATIO.includes(q.ratio) ? q.ratio : RATIO[0];
+  if (!embed) { const v = h('video', { src: url, controls: !q.plain, autoplay: q.autoplay, loop: q.loop, playsinline: true, preload: 'metadata', poster: safeUrl(q.poster) || null, style: q.ratio ? `aspect-ratio:${ratio}` : null }); v.muted = !!q.autoplay; return v; }
+  const yt = embed.includes('youtube'), p = new URLSearchParams(Object.entries({ autoplay: q.autoplay, [yt ? 'mute' : 'muted']: q.autoplay, loop: q.loop }).filter(x => x[1]).map(([k]) => [k, 1]));
+  if (q.loop && yt) p.set('playlist', embed.split('/').at(-1));
+  if (q.plain) p.set('controls', 0);
+  const f = frame(p.size ? `${embed}?${p}` : embed); if (!q.height) f.style.cssText = `aspect-ratio:${ratio}`; return f;
+}
+function banner(q, ctx, heading) {
+  const own = /^#[0-9a-f]{6}$/i.test(q.background ?? '') ? q.background : '#1b1b1a', tone = { dark: '#1b1b1a', light: '#ffffff', own }[q.tone], image = safeUrl(q.image), [button] = links([{ label: q.buttonLabel, url: q.buttonUrl }]);
+  button?.classList.add('btn');
+  // A picture gets a veil in the banner's colour, so the text stays readable on any photo
+  return h(`div.banner${q.align === 'center' ? '.center' : ''}${['slim', 'tall'].includes(q.height) ? '.' + q.height : ''}`, { style: `--tone:${tone ?? 'var(--primary)'};--ontone:${tone ? textOn(tone) : 'var(--on-primary)'};${image ? `background-image:linear-gradient(color-mix(in srgb,var(--tone) 72%,transparent) 0 0),url("${image.replace(/["\\]/g, encodeURIComponent)}")` : ''}` },
+    heading && h('h3', null, heading), h('div.control', null, q.text && h('p', null, rich(fill(q.text, ctx.data, ctx.client))), button));
+}
 function block(q, ctx) {
-  const url = safeUrl(q.url), title = q.label || 'Content';
-  const frame = (src, sandbox) => h('iframe', { src, title, loading: 'lazy', sandbox, allow: 'fullscreen; encrypted-media; picture-in-picture', style: `height:${Math.min(1500, Number(q.height) || 380)}px` });
+  const link = q.type === 'embed' ? /<iframe[^>]*\ssrc=["']([^"']+)/i.exec(q.url ?? '')?.[1].replaceAll('&amp;', '&') ?? q.url : q.url, url = safeUrl(link), title = q.label || 'Content', heading = ctx.label ?? (q.label && fill(q.label, ctx.data, ctx.client));
+  const frame = (src, sandbox) => h('iframe', { src, title, loading: 'lazy', sandbox, referrerpolicy: 'strict-origin', allow: 'fullscreen; autoplay; encrypted-media; picture-in-picture', style: `height:${Math.min(3000, Number(q.height) || 480)}px` });
   let body;
+  if (q.type === 'banner') return h('div.q.block', { 'data-name': q.name }, banner(q, ctx, heading));
   if (q.type === 'group') return h('div.q.grouphead', { 'data-name': q.name }, h('h3', null, ctx.label ?? fill(q.label, ctx.data, ctx.client)), q.text && h('p.notetext', null, fill(q.text, ctx.data, ctx.client)));
-  if (q.type === 'note') body = h('p.notetext', null, fill(q.text, ctx.data, ctx.client));
+  if (q.type === 'note') body = h('p.notetext', null, rich(fill(q.text, ctx.data, ctx.client)));
+  else if (q.type === 'html') body = q.html || q.js ? widgetBox({ ...q, kind: 'html' }, q.name, title) : ctx.builder ? h('p.placeholder', null, 'Paste your code in the panel on the right.') : null;
   else if (q.type === 'widget') { const w = ctx.widgets?.[q.widget]; body = w ? widgetBox(w, q.widget, title) : ctx.builder ? h('p.placeholder', null, 'Choose a saved widget in the panel on the right.') : null; }
   else if (!url) body = ctx.builder ? h('p.placeholder', null, 'Add a link or pick a file in the panel on the right.') : null;
-  else if (q.type === 'image') body = h('img', { src: url, alt: q.help ?? '' });
-  else if (q.type === 'video') body = embedUrl(url) ? frame(embedUrl(url)) : h('video', { src: url, controls: true, preload: 'metadata' });
+  else if (q.type === 'image') { const img = h('img', { src: url, alt: q.help ?? '' }), [a] = links([{ label: q.help || q.label || 'Open', url: q.link }]); a?.replaceChildren(img); body = a ?? img; }
+  else if (q.type === 'video') body = player(q, url, frame);
   else if (q.type === 'audio') body = h('audio', { src: url, controls: true, preload: 'metadata' });
   else if (q.type === 'pdf') body = h('div', null, frame(url), h('a', { href: url, target: '_blank', rel: 'noopener' }, t('Open the PDF in a new tab')));
-  else if (q.type === 'embed') body = frame(embedUrl(url) || url, q.url.startsWith('/') ? 'allow-scripts allow-forms' : 'allow-scripts allow-same-origin allow-forms allow-popups');
-  return body && h('div.q.block', { 'data-name': q.name }, q.label ? h('h3', null, ctx.label ?? fill(q.label, ctx.data, ctx.client)) : ctx.label, h('div.control', null, body));
+  // Your own pages and forms are drawn by this app, so they need no sandbox; an uploaded file never gets this site's rights
+  else if (q.type === 'embed') body = h('div', null, frame(embedUrl(url) || url, /^\/[pf]\//.test(link) ? null : link.startsWith('/') ? 'allow-scripts allow-forms' : 'allow-scripts allow-same-origin allow-forms allow-popups'), h('p.openlink', null, h('a', { href: url, target: '_blank', rel: 'noopener' }, t('Open in a new tab'))));
+  return body && h(`div.q.block${['medium', 'small'].includes(q.size) ? '.' + q.size : ''}`, { 'data-name': q.name }, q.label ? h('h3', null, heading) : ctx.label, h('div.control', null, body));
 }
 
 /** ctx: { data, client, files, token, label?, builder?, change(name, value), upload(q, fileList), removeFile(q, id) } */
