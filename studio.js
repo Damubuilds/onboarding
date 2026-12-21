@@ -1,6 +1,6 @@
 // Builders for the reusable parts: headers, footers, widgets, client portals and custom pages.
 import { h, toast, copy, theme, FONTS } from './ui.js';
-import { FIELDS, PAGE_BLOCKS, PORTAL_BLOCKS, PLACES, portalPages } from './blocks.js';
+import { LOOKS, FIELDS, PAGE_BLOCKS, PORTAL_BLOCKS, PLACES, portalPages } from './blocks.js';
 import { content } from './messages.js';
 import { WIDGETS } from './rules.js';
 import { LANGUAGES } from './lang.js';
@@ -111,7 +111,7 @@ export const widgets = library({ kind: 'widget', hash: 'widgets', title: 'Widget
       side: () => item.id && btn('Copy page code', () => copy(`[[widget ${item.id}]]`)) };
   } });
 
-const SAMPLE = { forms: 'Client onboarding: in progress, 4 of 23 sections', messages: 'Your conversation with this client', payments: '$250.00, paid', files: 'logo.png', profile: 'Name, company, phone and password' };
+const SAMPLE = { forms: 'Client onboarding: in progress, 4 of 23 sections', guides: 'Cards for the guides you sent, and the open ones they can start', messages: 'Your conversation with this client', payments: '$250.00, paid', files: 'logo.png', profile: 'Name, company, phone and password' };
 export const portals = library({ kind: 'portal', hash: 'portals', title: 'Client portals', noun: 'portal', intro: 'The area where clients sign in. Give it as many pages as you like, each with their forms, messages, payments and files, and your own banners, videos, text and web pages. The first portal is used at /portal; each one also has its own link.',
   fresh: () => ({ title: 'Welcome, {name}', welcome: '', pages: portalPages({}), design: { brand: settings.agency, logo: settings.logo || '', primary: settings.primary || '#dc2626', background: '#f4f4f2', font: settings.font || 'Inter', width: 900 } }), thumb: x => h('p', { style: `border-left:6px solid ${/^#\w{6}$/.test(x.def.design?.primary) ? x.def.design.primary : '#dc2626'};padding-left:12px` }, x.def.title.replace('{name}', 'Ada')),
   async editor(item, view) {
@@ -134,7 +134,7 @@ export const portals = library({ kind: 'portal', hash: 'portals', title: 'Client
     };
     paint();
     return { draw, fields: [b('title', 'Heading', { hint: '{name} becomes the client’s first name.' }), b('welcome', 'Welcome text', { rows: 3 }), h('h3', null, 'Pages'), box,
-      h('h3', null, 'Design'), d('brand', 'Brand name'), d('logo', 'Logo link'), d.file('logo', 'Upload a logo', 'image/*'), h('div.grid2', null, d('primary', 'Main colour', { type: 'color' }), d('background', 'Background', { type: 'color' }), d('font', 'Font', { options: Object.fromEntries(FONTS.map(x => [x, x])) }), d('language', 'Language', { options: { '': 'Same as Settings', ...LANGUAGES } }), d('header', 'Header', { options: pick(hs) }), d('footer_id', 'Footer', { options: pick(fs) }))],
+      h('h3', null, 'Design'), d('look', 'Look', { options: LOOKS }), d('brand', 'Brand name'), d('logo', 'Logo link'), d.file('logo', 'Upload a logo', 'image/*'), h('div.grid2', null, d('primary', 'Main colour', { type: 'color' }), d('background', 'Background', { type: 'color' }), d('font', 'Font', { options: Object.fromEntries(FONTS.map(x => [x, x])) }), d('language', 'Language', { options: { '': 'Same as Settings', ...LANGUAGES } }), d('header', 'Header', { options: pick(hs) }), d('footer_id', 'Footer', { options: pick(fs) }))],
       side: () => item.id && [btn('Copy link', () => copy(publicUrl('/portal/' + slug(item.name)))), h('a.btn', { href: page('portal', slug(item.name)), target: '_blank' }, 'Open')] };
   } });
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

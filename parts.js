@@ -34,8 +34,9 @@ export function footerBar(d) {
 
 /** Turns a normal sharing link into the address its player can be embedded from. */
 export function embedUrl(u = '') {
-  const yt = /(?:youtube\.com\/(?:watch\?.*?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/.exec(u), vm = /vimeo\.com\/(?:video\/)?(\d+)/.exec(u), sp = /open\.spotify\.com\/(?:intl-\w+\/)?(?:embed\/)?(track|album|playlist|episode|show|artist)\/(\w+)/.exec(u);
-  return yt ? `https://www.youtube-nocookie.com/embed/${yt[1]}` : vm ? `https://player.vimeo.com/video/${vm[1]}` : sp ? `https://open.spotify.com/embed/${sp[1]}/${sp[2]}`
+  const yt = /(?:youtube\.com\/(?:watch\?.*?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/.exec(u), vm = /vimeo\.com\/(?:video\/)?(\d+)/.exec(u), sp = /open\.spotify\.com\/(?:intl-\w+\/)?(?:embed\/)?(track|album|playlist|episode|show|artist)\/(\w+)/.exec(u),
+    lm = /loom\.com\/(?:share|embed)\/(\w+)/.exec(u), gd = /drive\.google\.com\/(?:file\/d\/|open\?id=)([\w-]+)/.exec(u);
+  return yt ? `https://www.youtube-nocookie.com/embed/${yt[1]}` : vm ? `https://player.vimeo.com/video/${vm[1]}` : sp ? `https://open.spotify.com/embed/${sp[1]}/${sp[2]}` : lm ? `https://www.loom.com/embed/${lm[1]}` : gd ? `https://drive.google.com/file/d/${gd[1]}/preview`
     : /^https:\/\/(www\.)?soundcloud\.com\//.test(u) ? `https://w.soundcloud.com/player/?url=${encodeURIComponent(u)}` : '';
 }
 // Players such as YouTube refuse to run unless they see which site they are on; strict-origin tells them that and never the private link

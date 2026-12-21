@@ -10,6 +10,10 @@ export const BLOCKS = { group: 'Question group', note: 'Text block', banner: 'Ba
 export const WIDGETS = { youtube: 'YouTube video', vimeo: 'Vimeo video', mp4: 'Video file (MP4)', mp3: 'Audio file (MP3)', spotify: 'Spotify', soundcloud: 'SoundCloud', pdf: 'PDF', calendar: 'Calendar or booking page', map: 'Map', iframe: 'Any web page', html: 'HTML, CSS and JavaScript' };
 export const CHOICES = ['radio', 'checkbox', 'select'];
 export const isInput = q => Object.hasOwn(INPUTS, q.type);
+/** Guides, and forms that use the course look. */
+export const isCourse = def => def.design?.look === 'course';
+/** Nothing to answer, so it is watched and finished, not submitted and reviewed. */
+export const watchOnly = def => !def.sections.some(s => s.questions.some(isInput));
 export const answered = v => Array.isArray(v) ? v.length > 0 : v != null && String(v).trim() !== '';
 export const otherKey = name => name + '__other';
 export const letter = i => i < 26 ? String.fromCharCode(65 + i) : String(i + 1);
@@ -141,7 +145,11 @@ export function checkDef(def) {
     }
   };
   if (!def.title?.trim()) out.push('The form needs a title.');
-  if (!def.sections.some(s => s.questions.some(isInput))) out.push('Add at least one question.');
+  if (!isCourse(def) && watchOnly(def)) out.push('Add at least one question.');
+  if (isCourse(def)) for (const s of def.sections) {
+    if (!s.questions.length) out.push(`"${s.title}" is empty. Add a video, picture, text or question.`);
+    for (const q of s.questions) if (['video', 'image', 'audio', 'pdf', 'embed'].includes(q.type) && !q.url?.trim()) out.push(`The ${BLOCKS[q.type].toLowerCase()} in "${s.title}" has no link or file yet.`);
+  }
   if (def.finish?.payAmount && !(Number(def.finish.payAmount) > 0)) out.push('The payment amount must be a number above zero.');
   const ids = def.sections.map(s => s.id);
   if (new Set(ids).size !== ids.length) out.push('Two sections share the same id.');

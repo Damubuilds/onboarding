@@ -43,7 +43,7 @@ export async function api(method, url, body, file) {
   if (url === '/api/portal/logout' || (res.status === 401 && url.startsWith('/api/portal'))) keep('client');
   if (!res.ok) throw Object.assign(new Error(out.error ?? 'The server did not answer properly.'), { status: res.status, ...out });
   if (out.session) keep('session', out.session);
-  if (out.client) keep('client', out.client);
+  if (typeof out.client === 'string') keep('client', out.client); // a form's own answer carries the client's details under the same name
   return out;
 }
 
@@ -85,23 +85,26 @@ export function when(iso) {
   return ORDER[dates.style] ? `${d.toLocaleDateString(ORDER[dates.style], { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })}, ${d.toLocaleTimeString(undefined, { timeZone, timeStyle: 'short' })}` : d.toLocaleString(undefined, { timeZone, dateStyle: 'medium', timeStyle: 'short' });
 }
 
-export const FONTS = ['Inter', 'Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Poppins', 'Raleway', 'Work Sans', 'Source Serif 4'];
+export const FONTS = ['Inter', 'Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Poppins', 'Raleway', 'Work Sans', 'Source Serif 4', 'Rajdhani'];
 /** White or near-black, whichever reads best on this colour. */
 function textOn(hex) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= 4.5 ? '#fff' : '#161616';
 }
 export function theme(el, design) {
+  const course = design.look === 'course'; el.dataset.look = course ? 'course' : '';
   const hex = /^#[0-9a-f]{6}$/i.test(design.primary) ? design.primary : '#dc2626';
   el.style.setProperty('--primary', hex);
   el.style.setProperty('--on-primary', textOn(hex));
-  if (/^#[0-9a-f]{6}$/i.test(design.background)) el.style.setProperty('--page', design.background);
+  // Light text needs a dark page, so the course look keeps its own background unless a dark one was chosen
+  if (course && (!/^#[0-9a-f]{6}$/i.test(design.background) || textOn(design.background) !== '#fff')) el.style.setProperty('--page', '#0a0c0b');
+  else if (/^#[0-9a-f]{6}$/i.test(design.background)) el.style.setProperty('--page', design.background);
   const image = safeUrl(design.backgroundImage);
   el.style.setProperty('--pageimage', image ? `url("${image.replace(/["\\]/g, encodeURIComponent)}")` : 'none');
-  const font = FONTS.includes(design.font) ? design.font : 'Inter';
+  const font = FONTS.includes(design.font) && !(course && design.font === 'Inter') ? design.font : course ? 'Rajdhani' : 'Inter';
   el.style.setProperty('--font', `'${font}', system-ui, sans-serif`);
   el.style.setProperty('--width', `${Math.min(1200, Math.max(480, Number(design.width) || 760))}px`);
-  if (!document.querySelector(`link[data-font="${font}"]`)) document.head.append(h('link', { rel: 'stylesheet', 'data-font': font, href: `https://fonts.googleapis.com/css2?family=${font.replaceAll(' ', '+')}:wght@400;500;600;700&display=swap` }));
+  for (const name of course ? ['Orbitron', font] : [font]) if (!document.querySelector(`link[data-font="${name}"]`)) document.head.append(h('link', { rel: 'stylesheet', 'data-font': name, href: `https://fonts.googleapis.com/css2?family=${name.replaceAll(' ', '+')}:wght@400;500;600;700&display=swap` }));
 }
 
 /** Links people type or upload: https only, or files and pages of this site. */

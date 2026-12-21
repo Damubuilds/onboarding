@@ -5,6 +5,7 @@ import { STATUS, EDITABLE } from './rules.js';
 import { headerBar, footerBar, brand } from './parts.js';
 import { t, setLang, lang } from './lang.js';
 import { key, page } from './site.js';
+import { catalogue } from './course.js';
 
 const app = document.getElementById('app');
 let C; // how this portal looks
@@ -42,18 +43,20 @@ async function home() {
     h('div.two', null, field(t('Name'), 'name', 'text', 'name', me.name, { required: true }), field(t('Company'), 'company', 'text', 'organization', me.company), field(t('Phone'), 'phone', 'tel', 'tel', me.phone)),
     h('p.help', { style: 'margin:24px 0 12px' }, t('Leave the password empty to keep the current one.')), h('div.two', null, field(t('Current password'), 'current', 'password', 'current-password'), field(t('New password'), 'password', 'password', 'new-password', '', { min: 10 })), h('div.go', null, h('button.btn.primary', null, t('Save details'))));
   const first = me.name.split(' ')[0] || me.email, { title: hello, welcome, pages, widgets } = me.portal;
+  const guided = pages.some(p => p.blocks.some(b => b.type === 'guides')), shown = pages.filter(p => p.id !== 'guides' || me.guides.length);
   const BLOCKS = {
+    guides: x => h('section', null, h('h2', { style: 'margin-bottom:16px' }, x || t('Your guides')), me.guides.length ? catalogue(me.guides, async g => { try { location.href = page('r', g.token ?? (await api('POST', '/api/portal/start', { slug: g.slug })).token); } catch (e) { toast(e.message, true); } }) : h('p.notetext', null, t('No guides yet.'))),
     messages: x => h('section.card', null, h('h2', null, x || t('Messages')), thread(me.messages, C.def.design.brand), composer(async text => { await api('POST', '/api/portal/message', { text }); await home(); })),
-    forms: x => card(x || t('Your forms'), me.forms.map(f => h('li', null, h('span', null, f.title, h('small', null, when(f.updated))), h('span', null, t(STATUS[f.status])), h('span', null, `${f.done}/${f.total}`), h(EDITABLE.includes(f.status) ? 'a.btn.primary' : 'a.btn', { href: page('r', f.token) }, t(EDITABLE.includes(f.status) ? 'Continue' : 'Open')))), t('Nothing to fill in right now.')),
+    forms: x => card(x || t('Your forms'), me.forms.filter(f => !f.guide || !guided).map(f => h('li', null, h('span', null, f.title, h('small', null, when(f.updated))), h('span', null, t(STATUS[f.status])), h('span', null, `${f.done}/${f.total}`), h(EDITABLE.includes(f.status) ? 'a.btn.primary' : 'a.btn', { href: page('r', f.token) }, t(EDITABLE.includes(f.status) ? 'Continue' : 'Open')))), t('Nothing to fill in right now.')),
     payments: x => card(x || t('Your payments'), me.payments.map(p => h('li', null, h('span', null, p.amount, h('small', null, when(p.at))), h('span', null, t(p.status)))), t('No payments yet.')),
     files: x => card(x || t('Your files'), me.files.map(f => h('li', null, h('a', { href: fileUrl(f.id, f.token), target: '_blank', rel: 'noopener' }, f.name), h('span', null, size(f.size)))), t('No files yet.')),
     profile: x => h('section.card', null, h('h2', null, x || t('Your details')), h('p', { style: 'margin-bottom:16px' }, me.email), details),
   };
   const draw = () => {
-    const now = pages.find(p => p.id === location.hash.slice(1)) ?? pages[0], client = { name: first, company: me.company };
+    const now = shown.find(p => p.id === location.hash.slice(1)) ?? shown[0], client = { name: first, company: me.company };
     render(h('button.btn', { type: 'button', onclick: async () => { try { await api('POST', '/api/portal/logout'); } catch { /* already signed out */ } onhashchange = null; signIn(); } }, t('Sign out')),
-      now === pages[0] ? [title(hello === 'Welcome, {name}' ? t('Welcome, {name}', { name: first }) : hello.replace('{name}', first)), welcome && h('p.lead', { style: 'margin:-20px 0 30px;white-space:pre-line' }, welcome)] : title(t(now.title)),
-      pages.length > 1 && h('nav.portalnav', { 'aria-label': t('Pages') }, pages.map(p => h('a', { href: '#' + p.id, 'aria-current': p === now ? 'page' : null }, t(p.title)))),
+      now === shown[0] ? [title(hello === 'Welcome, {name}' ? t('Welcome, {name}', { name: first }) : hello.replace('{name}', first)), welcome && h('p.lead', { style: 'margin:-20px 0 30px;white-space:pre-line' }, welcome)] : title(t(now.title)),
+      shown.length > 1 && h('nav.portalnav', { 'aria-label': t('Pages') }, shown.map(p => h('a', { href: '#' + p.id, 'aria-current': p === now ? 'page' : null }, t(p.title)))),
       now.blocks.map(b => { if (BLOCKS[b.type]) return BLOCKS[b.type](b.label); const [el] = content([b], { client, widgets }); return el && (b.type === 'banner' ? el : h('section.card', null, el)); }));
   };
   onhashchange = draw; draw();

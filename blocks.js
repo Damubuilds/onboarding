@@ -1,5 +1,5 @@
 // Content blocks: what each one can be set to, and the pages a client portal has. Shared by the server and every builder.
-import { BLOCKS } from './rules.js';
+import { BLOCKS, isInput } from './rules.js';
 
 const SIZE = { options: { '': 'Full width', medium: 'Medium', small: 'Small' } }, HEAD = ['label', 'Heading'], LINK = { placeholder: 'https:// or /f/form-name or /p/page-name' };
 /** [key, label, options] for every setting of a block. upload: also offer a file picker for that key. */
@@ -9,7 +9,7 @@ export const FIELDS = {
     ['image', 'Picture behind the text', { placeholder: 'https:// or upload', upload: 'image/*' }], ['align', 'Text position', { options: { '': 'Left', center: 'Centre' } }], ['height', 'Height', { options: { '': 'Normal', slim: 'Slim', tall: 'Tall' } }],
     ['buttonLabel', 'Button text'], ['buttonUrl', 'Button link', LINK]],
   image: [HEAD, ['url', 'Picture link', { placeholder: 'https:// or upload', upload: 'image/*' }], ['help', 'Description for screen readers'], ['size', 'Size', SIZE], ['link', 'Opens this link when clicked', LINK]],
-  video: [HEAD, ['url', 'Video link', { placeholder: 'https://', hint: 'YouTube, Vimeo or a direct video link.', upload: 'video/*' }], ['size', 'Size', SIZE], ['ratio', 'Shape', { options: { '': 'Wide, 16:9', '9/16': 'Tall, 9:16', '1/1': 'Square', '4/3': 'Classic, 4:3' } }],
+  video: [HEAD, ['url', 'Video link', { placeholder: 'https://', hint: 'YouTube, Vimeo, Loom, Google Drive or a direct video link.', upload: 'video/*' }], ['size', 'Size', SIZE], ['ratio', 'Shape', { options: { '': 'Wide, 16:9', '9/16': 'Tall, 9:16', '1/1': 'Square', '4/3': 'Classic, 4:3' } }],
     ['autoplay', 'Start on its own, without sound', { type: 'checkbox' }], ['loop', 'Play again at the end', { type: 'checkbox' }], ['plain', 'Hide the player buttons', { type: 'checkbox' }], ['poster', 'Cover picture for uploaded videos', { placeholder: 'https:// or upload', upload: 'image/*' }]],
   audio: [HEAD, ['url', 'Audio link', { placeholder: 'https:// or upload', upload: 'audio/*' }]],
   pdf: [HEAD, ['url', 'PDF link', { placeholder: 'https:// or upload', upload: '.pdf' }], ['height', 'Height in pixels', { type: 'number' }]],
@@ -22,13 +22,23 @@ export const FIELDS = {
 const { group, ...CONTENT } = BLOCKS; // eslint-disable-line no-unused-vars
 export { CONTENT };
 /** Parts of a portal that show the signed-in client their own things. */
-export const PLACES = { forms: 'Their forms', messages: 'Messages with you', payments: 'Their payments', files: 'Their files', profile: 'Their details and password' };
+export const PLACES = { forms: 'Their forms', guides: 'Guides, with their progress', messages: 'Messages with you', payments: 'Their payments', files: 'Their files', profile: 'Their details and password' };
 export const PORTAL_BLOCKS = { ...PLACES, ...CONTENT, form: 'Link to a form' };
 export const PAGE_BLOCKS = { ...CONTENT, form: 'Form', contact: 'Message form' };
 
-const START_PAGES = [['home', 'Home', ['forms', 'files']], ['messages', 'Messages', ['messages']], ['payments', 'Payments', ['payments']], ['details', 'My details', ['profile']]];
+export const LOOKS = { '': 'Simple, light', course: 'Course: dark, with a player and lesson list' };
+const START_PAGES = [['home', 'Home', ['forms', 'files']], ['guides', 'Guides', ['guides']], ['messages', 'Messages', ['messages']], ['payments', 'Payments', ['payments']], ['details', 'My details', ['profile']]];
 /** The pages of a portal. Portals saved before there were pages become one page with what they showed. */
 export const portalPages = def => def.pages?.length ? def.pages
   : def.show ? [{ id: 'home', title: 'Home', blocks: [...def.show, 'messages'].map(type => ({ type })).concat((def.widgets ?? []).map(widget => ({ type: 'widget', widget }))) }]
     : START_PAGES.map(([id, title, list]) => ({ id, title, blocks: list.map(type => ({ type })) }));
+const KIND = { video: 'Video', image: 'Picture', audio: 'Audio', pdf: 'PDF', embed: 'Web page', html: 'Interactive', widget: 'Interactive' };
+/** What the lesson list shows about one section. YouTube videos bring their own picture. */
+export function lessonOf(s) {
+  const find = type => s.questions.find(q => q.type === type), video = find('video'), yt = /(?:v=|embed\/|shorts\/|live\/|youtu\.be\/)([\w-]{11})/.exec(video?.url ?? ''), first = s.questions.find(q => KIND[q.type]);
+  return { id: s.id, title: s.title, module: s.module ?? '', minutes: Number(s.minutes) || 0, kind: s.questions.some(isInput) ? 'Questions' : KIND[first?.type] ?? 'Reading',
+    thumb: s.thumb || video?.poster || (yt ? `https://i.ytimg.com/vi/${yt[1]}/mqdefault.jpg` : '') || find('image')?.url || '' };
+}
+/** The cover that was set, or the picture of the first lesson that has one. */
+export const coverOf = (course, lessons) => course?.cover || lessons.find(x => x.thumb)?.thumb || '';
 export const widgetsIn = blocks => (blocks ?? []).filter(b => b?.type === 'widget').map(b => b.widget);
