@@ -44,10 +44,17 @@ async function home() {
     h('p.help', { style: 'margin:24px 0 12px' }, t('Leave the password empty to keep the current one.')), h('div.two', null, field(t('Current password'), 'current', 'password', 'current-password'), field(t('New password'), 'password', 'password', 'new-password', '', { min: 10 })), h('div.go', null, h('button.btn.primary', null, t('Save details'))));
   const first = me.name.split(' ')[0] || me.email, { title: hello, welcome, pages, widgets } = me.portal;
   const guided = pages.some(p => p.blocks.some(b => b.type === 'guides')), shown = pages.filter(p => p.id !== 'guides' || me.guides.length);
+  const begin = async (slug, token) => { try { location.href = page('r', token ?? (await api('POST', '/api/portal/start', { slug })).token); } catch (e) { toast(e.message, true); } };
   const BLOCKS = {
-    guides: x => h('section', null, h('h2', { style: 'margin-bottom:16px' }, x || t('Your guides')), me.guides.length ? catalogue(me.guides, async g => { try { location.href = page('r', g.token ?? (await api('POST', '/api/portal/start', { slug: g.slug })).token); } catch (e) { toast(e.message, true); } }) : h('p.notetext', null, t('No guides yet.'))),
+    guides: x => h('section', null, h('h2', { style: 'margin-bottom:16px' }, x || t('Your guides')), me.guides.length ? catalogue(me.guides, g => begin(g.slug, g.token)) : h('p.notetext', null, t('No guides yet.'))),
     messages: x => h('section.card', null, h('h2', null, x || t('Messages')), thread(me.messages, C.def.design.brand), composer(async text => { await api('POST', '/api/portal/message', { text }); await home(); })),
-    forms: x => card(x || t('Your forms'), me.forms.filter(f => !f.guide || !guided).map(f => h('li', null, h('span', null, f.title, h('small', null, when(f.updated))), h('span', null, t(STATUS[f.status])), h('span', null, `${f.done}/${f.total}`), h(EDITABLE.includes(f.status) ? 'a.btn.primary' : 'a.btn', { href: page('r', f.token) }, t(EDITABLE.includes(f.status) ? 'Continue' : 'Open')))), t('Nothing to fill in right now.')),
+    forms: x => {
+      const mine = me.forms.filter(f => !f.guide || !guided), past = mine.filter(f => !EDITABLE.includes(f.status)), kind = f => t(f.guide ? 'Guide' : f.survey ? 'Survey' : 'Form');
+      const row = (f, date, label, cls) => h('li', null, h('span', null, f.title, h('small', null, `${kind(f)}, ${date}`)), h('span', null, t(STATUS[f.status])), h('span', null, `${f.done}/${f.total}`), h(cls, { href: page('r', f.token) }, t(label)));
+      return [card(x || t('Your forms'), mine.filter(f => !past.includes(f)).map(f => row(f, when(f.updated), 'Continue', 'a.btn.primary')), t('Nothing to fill in right now.')),
+        me.open.length > 0 && card(t('Open to you'), me.open.map(f => h('li', null, h('span', null, f.title, f.description && h('small', null, f.description)), f.anonymous ? h('a.btn', { href: page('f', f.slug) }, t('Start')) : h('button.btn', { type: 'button', onclick: () => begin(f.slug) }, t('Start'))))),
+        past.length > 0 && card(t('Past forms'), past.map(f => row(f, when(f.submitted ?? f.updated), 'See my answers', 'a.btn')))];
+    },
     payments: x => card(x || t('Your payments'), me.payments.map(p => h('li', null, h('span', null, p.amount, h('small', null, when(p.at))), h('span', null, t(p.status)))), t('No payments yet.')),
     files: x => card(x || t('Your files'), me.files.map(f => h('li', null, h('a', { href: fileUrl(f.id, f.token), target: '_blank', rel: 'noopener' }, f.name), h('span', null, size(f.size)))), t('No files yet.')),
     profile: x => h('section.card', null, h('h2', null, x || t('Your details')), h('p', { style: 'margin-bottom:16px' }, me.email), details),

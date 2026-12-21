@@ -67,6 +67,8 @@ th button { padding: 0; border: 0; background: none; font-weight: 600; } th butt
 .chip { display: inline-flex; gap: 6px; align-items: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: #fff; font: inherit; font-size: .9rem; cursor: pointer; }
 .chip small { color: var(--muted); } .chip[aria-pressed="true"] { border-color: var(--primary); background: var(--primary); color: var(--on-primary, #fff); } .chip[aria-pressed="true"] small { color: inherit; opacity: .8; }
 .chip.over, .chip:hover { border-color: var(--primary); }
+.subfolders { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; padding-left: 14px; border-left: 3px solid var(--line); }
+.account { display: grid; gap: 10px; padding: 16px 0; border-top: 1px solid var(--line); } .account:first-child { border-top: 0; padding-top: 0; }
 .folders select { width: auto; } .folders .grow { flex: 1; }
 .tick { margin: 0 6px 0 0; width: 18px; height: 18px; accent-color: var(--primary); }
 .formcards article .tick, .people .tick { position: absolute; top: 12px; right: 12px; } .formcards article, .people > a, .filegrid > button { position: relative; }

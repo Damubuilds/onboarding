@@ -43,6 +43,8 @@ export const act = fn => async e => {
   if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
   try { await fn(e); } catch (x) { toast(x.message, true); } finally { if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); } }
 };
+/** Which of your addresses a client gets the email from. Hidden while there is only one. */
+export const fromPick = value => { const list = settings.senders ?? [], el = h('select', { 'aria-label': 'Send from', value: value || settings.sendFrom }, list.map(a => h('option', { value: a.id }, a.email || 'Google script'))); return Object.assign(el, { many: list.length > 1 }); };
 export const btn = (label, fn, cls = '') => h('button.btn' + cls, { type: 'button', onclick: act(fn) }, label);
 export const f = (label, control, hint) => h('label.f', null, h('span', null, label), control, hint && h('small', null, hint));
 export const check = (label, attrs) => h('label.check', null, h('input', { type: 'checkbox', ...attrs }), label);
@@ -101,10 +103,14 @@ export function cardList(cls, rows, card) {
 }
 // ── Folders, the same on every list ───────────────────────────
 const openFolder = {};
+const within = (x, dir) => x === dir || (x ?? '').startsWith(dir + '/'), leaf = x => x.slice(x.lastIndexOf('/') + 1), above = x => x.includes('/') ? x.slice(0, x.lastIndexOf('/')) : '';
 /** Folder chips with counts over a list, and moving what you ticked. Set fold.rows and fold.draw, then call fold.paint(). */
 export async function folders(kind, again, picked = new Set()) {
   const names = await api('GET', 'folders/' + kind), at = () => openFolder[kind] ?? '', bar = h('div.folders', { role: 'group', 'aria-label': 'Folders' });
-  const ask = (title, value, fn) => { const i = h('input', { value, required: true, maxlength: 60 }), d = dialog(title, h('form.stack', { id: 'folder', onsubmit: act(async () => { await fn(i.value.trim()); d.close(); }) }, f('Folder name', i)), [h('button.btn.primary', { form: 'folder' }, 'Save')]); i.select(); };
+  const ask = (title, cur, parent, fn) => { // cur: the folder being changed, which cannot go inside itself
+    const i = h('input', { value: leaf(cur), required: true, maxlength: 60 }), p = h('select', { value: parent }, h('option', { value: '' }, 'Top level'), names.filter(x => !cur || !within(x, cur)).map(x => h('option', { value: x }, x.replaceAll('/', ' / '))));
+    const d = dialog(title, h('form.stack', { id: 'folder', onsubmit: act(async () => { await fn([p.value, i.value.trim()].filter(Boolean).join('/')); d.close(); }) }, f('Folder name', i), names.length > (cur ? 1 : 0) && f('Inside', p)), [h('button.btn.primary', { form: 'folder' }, 'Save')]); i.select();
+  };
   const go = async name => { openFolder[kind] = name; picked.clear?.(); await again(); };
   const move = h('select', { 'aria-label': 'Move ticked items to a folder', onchange: act(async e => {
     const to = e.target.value; e.target.value = '#';
@@ -113,17 +119,19 @@ export async function folders(kind, again, picked = new Set()) {
     toast(`${n} moved ${to ? 'to ' + to : 'out of their folder'}`); picked.clear(); await again();
   }) });
   const before = picked.changed;
-  picked.changed = () => { before?.(); move.disabled = !picked.size; move.replaceChildren(h('option', { value: '#' }, picked.size ? `Move ${picked.size} to…` : 'Tick items to move them'), names.map(x => h('option', { value: x }, x)), h('option', { value: '' }, 'No folder')); };
+  picked.changed = () => { before?.(); move.disabled = !picked.size; move.replaceChildren(h('option', { value: '#' }, picked.size ? `Move ${picked.size} to…` : 'Tick items to move them'), names.map(x => h('option', { value: x }, x.replaceAll('/', ' / '))), h('option', { value: '' }, 'No folder')); };
   const fold = { bar, picked, rows: [], draw: null,
-    only: rows => rows.filter(r => !at() || (at() === '/none' ? !r.folder : r.folder === at())),
+    only: rows => rows.filter(r => !at() || (at() === '/none' ? !r.folder : within(r.folder, at()))),
     tick: r => h('input.tick', { type: 'checkbox', 'aria-label': 'Tick ' + (r.title || r.name || r.email || r.id), checked: picked.has(r.id), onclick: e => e.stopPropagation(), onchange: e => { e.target.checked ? picked.add(r.id) : picked.delete(r.id); picked.changed(); } }),
     paint() {
       const cur = at(), named = cur && cur !== '/none', count = test => fold.rows.filter(test).length;
-      const chip = (v, label, n) => h('button.chip', { type: 'button', 'aria-pressed': String(cur === v), onclick: () => { openFolder[kind] = v; fold.paint(); fold.draw?.(); }, ondragover: e => v !== '' && e.preventDefault(), ondrop: act(async e => { e.preventDefault(); const ids = e.dataTransfer.getData('text/ids'); if (!ids) return; await api('POST', `folders/${kind}/move`, { ids: ids.split(','), folder: v === '/none' ? '' : v }); toast('Moved'); await again(); }) }, label, h('small', null, n));
-      bar.replaceChildren(chip('', 'All', fold.rows.length), ...names.map(x => chip(x, x, count(r => r.folder === x))), chip('/none', 'No folder', count(r => !r.folder)), h('span.grow'),
-        btn('New folder', () => ask('New folder', '', async name => { await api('POST', 'folders/' + kind, { name }); await go(name); }), '.small.quiet'),
-        named && btn('Rename', () => ask('Rename folder', cur, async to => { await api('PUT', 'folders/' + kind, { name: cur, to }); await go(to); }), '.small.quiet'),
-        named && btn('Delete folder', () => sure('Delete this folder?', 'What is inside stays, just without a folder.', 'Delete folder', async () => { await api('POST', `folders/${kind}/remove`, { name: cur }); await go(''); }), '.small.quiet'), move);
+      const chip = (v, label, n) => h('button.chip', { type: 'button', 'aria-pressed': String(cur === v || (v !== '' && within(cur, v))), onclick: () => { openFolder[kind] = v; fold.paint(); fold.draw?.(); }, ondragover: e => v !== '' && e.preventDefault(), ondrop: act(async e => { e.preventDefault(); const ids = e.dataTransfer.getData('text/ids'); if (!ids) return; await api('POST', `folders/${kind}/move`, { ids: ids.split(','), folder: v === '/none' ? '' : v }); toast('Moved'); await again(); }) }, label, h('small', null, n));
+      const dir = x => chip(x, leaf(x), count(r => within(r.folder, x))), levels = named ? cur.split('/').map((_, i, a) => a.slice(0, i + 1).join('/')) : [];
+      bar.replaceChildren(chip('', 'All', fold.rows.length), ...names.filter(x => !above(x)).map(dir), chip('/none', 'No folder', count(r => !r.folder)),
+        ...levels.map(p => [p, names.filter(x => above(x) === p)]).filter(x => x[1].length).map(([p, list]) => h('div.subfolders', { role: 'group', 'aria-label': `Folders in ${leaf(p)}` }, list.map(dir))), h('span.grow'),
+        btn('New folder', () => ask('New folder', '', named ? cur : '', async x => { const { name } = await api('POST', 'folders/' + kind, { name: x }); await go(name); }), '.small.quiet'),
+        named && btn('Rename or move', () => ask('Rename or move folder', cur, above(cur), async to => { const { name } = await api('PUT', 'folders/' + kind, { name: cur, to }); await go(name); }), '.small.quiet'),
+        named && btn('Delete folder', () => sure('Delete this folder?', `Folders inside it go too. The items are kept and move ${above(cur) ? `to ${above(cur).replaceAll('/', ' / ')}` : 'out of the folder'}.`, 'Delete folder', async () => { await api('POST', `folders/${kind}/remove`, { name: cur }); await go(above(cur)); }), '.small.quiet'), move);
       picked.changed();
     } };
   if (at() && at() !== '/none' && !names.includes(at())) openFolder[kind] = '';
@@ -278,8 +286,9 @@ const localOnly = url => /\/\/(localhost|127\.)/.test(url) && h('p', { style: 'c
 function shareLink({ id, token }, c, guide) {
   const url = publicUrl('/r/' + token), name = c.name?.split(' ')[0] || 'there';
   const [subject, body] = settings.templates[guide ? 'guide' : 'invite'].map(t => t.replaceAll('{{title}}', guide).replaceAll('{{name}}', name).replaceAll('{{link}}', url).replaceAll('{{agency}}', settings.agency));
-  const d = dialog('Private link ready', h('div.stack', null, h('p', null, 'Anyone with this link can open it, so send it only to the client.'), f('Link', h('input', { value: url, readonly: true, onfocus: e => e.target.select() })), localOnly(url)),
-    [btn('Copy link', () => copy(url)), settings.mailReady ? btn('Email the invitation', async () => { await api('POST', `responses/${id}/email`, { kind: 'invite' }); d.close(); toast(`Invitation sent to ${c.email}`); await route(); }, '.primary') : h('a.btn.primary', { href: `mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` }, 'Write the email')]);
+  const from = fromPick(c.box);
+  const d = dialog('Private link ready', h('div.stack', null, h('p', null, 'Anyone with this link can open it, so send it only to the client.'), f('Link', h('input', { value: url, readonly: true, onfocus: e => e.target.select() })), localOnly(url), settings.mailReady && from.many && f('Send from', from, 'Later emails to this client use the same address.')),
+    [btn('Copy link', () => copy(url)), settings.mailReady ? btn('Email the invitation', async () => { await api('POST', `responses/${id}/email`, { kind: 'invite', from: from.value }); d.close(); toast(`Invitation sent to ${c.email}`); await route(); }, '.primary') : h('a.btn.primary', { href: `mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` }, 'Write the email')]);
 }
 
 // ── Submissions ───────────────────────────────────────────────
@@ -356,7 +365,7 @@ async function contacts() {
   function draw() {
     const rows = fold.only(all).filter(c => (!t.value || c.tags.includes(t.value)) && JSON.stringify([c.name, c.email, c.company, c.phone, Object.values(c.fields)]).toLowerCase().includes(q.value.toLowerCase())), none = empty(all.length ? 'No contact matches.' : 'No contacts yet. Add one, or import a CSV file.');
     out.replaceChildren(cards && rows.length ? cardList('div.people', rows, c => h('a', { href: '#/contact/' + c.id, ...dragRow(fold, c) }, fold.tick(c), h('span.avatar', null, (c.name || c.email).split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase()), h('div', null, h('strong', null, c.name || c.email), h('small', null, [c.company, c.email].filter(Boolean).join(', ')), h('div.row', null, c.tags.map(x => h('span.tag', null, x)), h('small', null, `${c.onboardings} ${c.onboardings === 1 ? 'form' : 'forms'}`)))))
-      : grid([['Contact', c => [h('a', { href: '#/contact/' + c.id }, c.name || c.email), h('small', null, c.email)], c => c.name || c.email], ['Company', c => c.company, c => c.company], ['Phone', c => c.phone], ['Tags', c => h('div.row', null, c.tags.map(x => h('span.tag', null, x)))], ['Folder', c => c.folder, c => c.folder], ['#Forms', c => c.onboardings, c => c.onboardings], ['Added', c => when(c.created), c => c.created]], rows, none, fold.picked));
+      : grid([['Contact', c => [h('a', { href: '#/contact/' + c.id }, c.name || c.email), h('small', null, c.email)], c => c.name || c.email], ['Company', c => c.company, c => c.company], ['Phone', c => c.phone], ['Tags', c => h('div.row', null, c.tags.map(x => h('span.tag', null, x)))], ['Folder', c => c.folder, c => c.folder], ['Client login', c => c.login ? c.last_login ? `Signed in ${when(c.last_login)}` : 'Has a password' : 'Not set up', c => c.last_login ?? (c.login ? '1' : '')], ['#Forms', c => c.onboardings, c => c.onboardings], ['Added', c => when(c.created), c => c.created]], rows, none, fold.picked));
   }
   show('CRM / Contacts', [layoutButton(draw), btn('Import CSV', () => pickFile('.csv,text/csv', async ([file]) => { const r = await api('POST', 'import/contacts', { csv: await file.text() }); toast(`${r.added} added, ${r.existing} already there, ${r.invalid} without a valid email`); await contacts(); })), exportBtns('contacts'), btn('Add contact', () => editContact(undefined, id => { location.hash = '#/contact/' + id; }), '.primary')],
     h('div.filters', null, h('label', null, 'Search', q), h('label', null, 'Tag', t)), fold.bar, out);
@@ -364,7 +373,7 @@ async function contacts() {
 }
 async function contact(id) {
   const c = await api('GET', 'contacts/' + id), real = c.email.includes('@');
-  const loginLink = async () => { const url = publicUrl((await api('POST', `contacts/${id}/login`)).path); dialog('Sign-in link', h('div.stack', null, h('p', null, `Send this only to ${c.email}. It lets them choose a password for the client portal, works once and lasts 3 days.`), f('Link', h('input', { value: url, readonly: true, onfocus: e => e.target.select() })), localOnly(url)), [btn('Copy link', () => copy(url), '.primary')]); };
+  const loginLink = async () => { const url = publicUrl((await api('POST', `contacts/${id}/login`)).path); dialog('Sign-in link', h('div.stack', null, h('p', null, `Send this only to ${c.email}. It lets them choose a password for the client portal, works once and lasts 3 days.`), f('Link', h('input', { value: url, readonly: true, onfocus: e => e.target.select() })), localOnly(url)), [btn('Copy link', () => copy(url)), settings.mailReady && btn('Email it to them', async () => { await api('POST', `contacts/${id}/login`, { email: true }); toast(`Sign-in link sent to ${c.email}. It lasts one hour.`); await contact(id); }, '.primary')].filter(Boolean)); };
   show(c.name || c.email, [btn('Delete', () => sure('Delete this contact?', `${c.email} will be deleted for good.`, 'Delete for good', async () => { await api('DELETE', 'contacts/' + id); location.hash = '#/contacts'; }), '.danger'), real && btn('Portal sign-in link', loginLink), h('a.btn', { href: '#/inbox/' + id }, 'Message'), real && btn('Edit', () => editContact(c, () => contact(id))), real && btn('Invite', () => invite(c.id), '.primary')],
     h('div.cols', null, h('div', null, h('section.panel', null, h('h2', null, 'Forms'), c.responses.length ? table(['Form', 'Status', 'Last activity'], c.responses.map(r => h('tr', null, h('td', null, h('a', { href: '#/submission/' + r.id }, r.form)), h('td', null, tag(r.status)), h('td', null, when(r.updated))))) : h('p.muted', null, 'Not invited to anything yet.')), h('section.panel', null, h('h2', null, 'Activity'), feed(c.events))),
       h('div', null, h('section.panel.answers', null, h('h2', null, 'Details'), h('dl', null, [['Email', c.email], ['Company', c.company], ['Phone', c.phone], ['Tags', c.tags.join(', ')], ['Client portal', c.login ? `Has a password${c.last_login ? `, last signed in ${when(c.last_login)}` : ''}` : 'No password yet'], ...Object.entries(c.fields)].filter(x => x[1]).map(([k, v]) => [h('dt', null, k), h('dd', null, v)]))), h('section.panel', null, h('h2', null, 'Emails sent'), mailRows(c.mails)))));
@@ -393,7 +402,7 @@ async function forms(_, kind) {
     }
     if (list.length === 1) location.hash = '#/form/' + id; else await forms('', kind);
   })), btn('Import', () => pickFile('.json,application/json', async ([file]) => { let def; try { def = JSON.parse(await file.text()); } catch { throw new Error('That file is not a form export.'); } location.hash = '#/form/' + (await api('POST', 'forms', { def, kind })).id; })), btn(`New ${noun}`, () => createNew(noun), '.primary')],
-    kind && h('p.muted', { style: 'margin:-10px 0 20px' }, kind === 'guide' ? 'Video and picture lessons for your clients, in modules. Send one by private link, share it openly, or let clients find it in their portal.' : 'Steps that branch: show a section only when an earlier answer matches. Answers can be anonymous.'), h('div.filters', null, h('label', null, 'Search', q), h('label', null, 'Status', state), h('label', null, 'Sort by', sort)), fold.bar, out);
+    kind && h('p.muted', { style: 'margin:-10px 0 20px' }, kind === 'guide' ? 'Video and picture lessons for your clients, in modules. Send one by private link, share it openly, or let clients find it in their portal, where they see your folders for guides too.' : 'Steps that branch: show a section only when an earlier answer matches. Answers can be anonymous.'), h('div.filters', null, h('label', null, 'Search', q), h('label', null, 'Status', state), h('label', null, 'Sort by', sort)), fold.bar, out);
   fold.paint(); draw();
 }
 /** Forms from Excel, CSV or Google Sheets. form: the one being edited, which can take the sheet at its end or be replaced by it. done(results, replace) */
@@ -427,8 +436,8 @@ export function shareForm(x, done) {
   const url = publicUrl('/f/' + x.slug), slug = h('input', { value: x.slug }), opens = h('input', { type: 'datetime-local', value: localTime(x.opens) }), closes = h('input', { type: 'datetime-local', value: localTime(x.closes) });
   const code = `<iframe src="${url}" title="${x.title.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}" style="width:100%;height:900px;border:0"></iframe>`, iso = i => i.value ? new Date(i.value).toISOString() : '';
   const d = dialog('Share and schedule', h('div.stack', null, f('Public link', h('input', { value: url, readonly: true, onfocus: e => e.target.select() }), 'Anyone with this link can start. For a named client, use Invite instead.'), localOnly(url), f('Embed code for your website', h('textarea.code', { rows: 3, readonly: true, value: code, onfocus: e => e.target.select() })),
-    check('Let anyone start from the public link', { id: 'pub', checked: !!x.is_public }), check('Anonymous: do not ask for a name or email', { id: 'anon', checked: !!x.anonymous }), h('div.grid2', null, f('Opens', opens, 'Empty means now'), f('Closes', closes, 'Empty means never'), f('Link name', slug))),
-  [btn('Copy link', () => copy(url)), btn('Save', async () => { await api('PUT', 'forms/' + x.id, { slug: slug.value, opens: iso(opens), closes: iso(closes), is_public: d.querySelector('#pub').checked, anonymous: d.querySelector('#anon').checked }); d.close(); toast('Saved'); await done?.(); }, '.primary')]);
+    check('Let anyone start from the public link', { id: 'pub', checked: !!x.is_public }), check('Anonymous: do not ask for a name or email', { id: 'anon', checked: !!x.anonymous }), check('Clients can find and start it in their portal', { id: 'inportal', checked: x.portal !== 0 }), h('div.grid2', null, f('Opens', opens, 'Empty means now'), f('Closes', closes, 'Empty means never'), f('Link name', slug))),
+  [btn('Copy link', () => copy(url)), btn('Save', async () => { await api('PUT', 'forms/' + x.id, { slug: slug.value, opens: iso(opens), closes: iso(closes), is_public: d.querySelector('#pub').checked, portal: d.querySelector('#inportal').checked, anonymous: d.querySelector('#anon').checked }); d.close(); toast('Saved'); await done?.(); }, '.primary')]);
 }
 async function stats(id) {
   const [s, form] = await Promise.all([api('GET', `forms/${id}/stats`), api('GET', 'forms/' + id)]), pct = s.started ? Math.round(s.submitted / s.started * 100) + '%' : 'None yet';
