@@ -1,0 +1,164 @@
+// Form rules shared by the server, the client portal and the admin builder.
+import { t } from './lang.js';
+
+export const INPUTS = {
+  text: 'Short answer', textarea: 'Long answer', email: 'Email', tel: 'Phone', url: 'Web link', number: 'Number',
+  radio: 'Single choice', checkbox: 'Multiple choice', select: 'Dropdown', rating: 'Rating', slider: 'Slider',
+  date: 'Date', time: 'Time', file: 'File upload',
+};
+export const BLOCKS = { group: 'Question group', note: 'Text block', image: 'Image', video: 'Video', audio: 'Audio', pdf: 'PDF', embed: 'Embed', widget: 'Saved widget' };
+export const WIDGETS = { youtube: 'YouTube video', vimeo: 'Vimeo video', mp4: 'Video file (MP4)', mp3: 'Audio file (MP3)', spotify: 'Spotify', soundcloud: 'SoundCloud', pdf: 'PDF', calendar: 'Calendar or booking page', map: 'Map', iframe: 'Any web page', html: 'HTML, CSS and JavaScript' };
+export const CHOICES = ['radio', 'checkbox', 'select'];
+export const isInput = q => Object.hasOwn(INPUTS, q.type);
+export const answered = v => Array.isArray(v) ? v.length > 0 : v != null && String(v).trim() !== '';
+export const otherKey = name => name + '__other';
+export const letter = i => i < 26 ? String.fromCharCode(65 + i) : String(i + 1);
+
+export const STATUS = {
+  invited: 'Invited', draft: 'In progress', submitted: 'Submitted', review: 'In review',
+  changes: 'Changes requested', approved: 'Approved', complete: 'Complete',
+};
+export const EDITABLE = ['invited', 'draft', 'changes'];
+
+/** The sections one client was sent; null means all of them. */
+export const scope = (def, ids) => ids ? { ...def, sections: def.sections.filter(s => ids.includes(s.id)) } : def;
+
+/** What a condition can check. Every rule works on every question type. */
+export const OPS = { is: 'is', not: 'is not', has: 'contains', gt: 'is more than', lt: 'is less than', set: 'is answered', unset: 'is not answered' };
+/** The rules of a condition; the first versions stored a single { name, equals }. */
+export const rulesOf = c => !c ? [] : Array.isArray(c.rules) ? c.rules.filter(r => r?.name) : c.name ? [{ name: c.name, op: 'is', value: c.equals }] : [];
+/** True when a question, group or section with this condition should show. A hidden question counts as unanswered. */
+export function holds(c, data, hidden = new Set()) {
+  const rules = rulesOf(c);
+  if (!rules.length) return true;
+  const test = ({ name, op = 'is', value = '' }) => {
+    const v = hidden.has(name) ? undefined : data[name], list = [].concat(v ?? []).map(String), want = String(value ?? '');
+    if (hidden.has(name)) return op === 'unset';
+    if (op === 'is') return list.includes(want);
+    if (op === 'not') return answered(v) && !list.includes(want);
+    if (op === 'has') return list.some(x => x.toLowerCase().includes(want.toLowerCase()));
+    if (op === 'gt' || op === 'lt') { const n = Number(v), m = Number(want); return answered(v) && Number.isFinite(n) && Number.isFinite(m) && (op === 'gt' ? n > m : n < m); }
+    return op === 'set' ? answered(v) : !answered(v);
+  };
+  return c.mode === 'any' ? rules.some(test) : rules.every(test);
+}
+
+/** Names of hidden questions. A question whose section, group or parent is hidden is hidden too.
+ *  A group holds the questions after it until the next group; a group with no heading only ends the one before. */
+export function hiddenNames(def, data) {
+  const hidden = new Set();
+  for (const s of def.sections) {
+    const gone = !holds(s.showIf, data, hidden);
+    let groupGone = false;
+    for (const q of s.questions) {
+      if (q.type === 'group') groupGone = !!q.label?.trim() && !holds(q.showIf, data, hidden);
+      if (gone || groupGone || !holds(q.showIf, data, hidden)) hidden.add(q.name);
+    }
+  }
+  return hidden;
+}
+/** Sections the client should walk through: branches they did not take are left out. */
+export function openSections(def, data) {
+  const hidden = hiddenNames(def, data);
+  return def.sections.filter(s => holds(s.showIf, data, hidden));
+}
+export function fill(text, data = {}, client = {}) {
+  return String(text ?? '').replace(/\{\{\s*(\w+)\s*\}\}/g, (_, key) => {
+    if (key === 'company') return client.company || 'your business';
+    if (key === 'name') return client.name || 'there';
+    return Object.hasOwn(data, key) ? String(data[key]) : '';
+  });
+}
+
+/** Cleans an untrusted answer down to what the question allows. */
+export function clean(q, v) {
+  if (q.type === 'checkbox') return Array.isArray(v) ? q.options.filter(o => v.includes(o)) : [];
+  if (q.type === 'radio' || q.type === 'select') return q.options.includes(v) ? v : '';
+  return v == null || typeof v === 'object' ? '' : String(v).slice(0, 20000);
+}
+
+const isLink = v => { try { return ['http:', 'https:'].includes(new URL(v).protocol); } catch { return false; } };
+
+export function checkAnswer(q, data) {
+  const v = data[q.name];
+  if (!answered(v)) return q.required ? t('This one is required.') : '';
+  if (q.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())) return t('Enter an email like name@example.com.');
+  if (q.type === 'tel' && (v.match(/\d/g) ?? []).length < 7) return t('Enter a full phone number.');
+  if (q.type === 'url' && !isLink(v)) return t('Enter a full link starting with https://');
+  if (['number', 'slider', 'rating'].includes(q.type)) {
+    const n = Number(v), { min, max } = q.type === 'rating' ? { min: 1, max: q.max ?? 5 } : q;
+    if (!Number.isFinite(n)) return t('Enter a number.');
+    if (min != null && n < min) return t('Enter {n} or more.', { n: min });
+    if (max != null && n > max) return t('Enter {n} or less.', { n: max });
+  }
+  return '';
+}
+
+export function problems(def, data) {
+  const hidden = hiddenNames(def, data), out = [];
+  for (const s of def.sections) for (const q of s.questions) {
+    if (!isInput(q) || hidden.has(q.name)) continue;
+    const message = checkAnswer(q, data);
+    if (message) out.push({ section: s.id, name: q.name, message });
+  }
+  return out;
+}
+
+export function answerText(q, data, files = []) {
+  const v = data[q.name];
+  if (!answered(v)) return '';
+  if (q.type === 'file') return v.map(id => files.find(f => f.id === id)?.name ?? 'Removed file').join(', ');
+  const other = data[otherKey(q.name)];
+  const label = o => o === 'Other' && other ? `Other: ${other}` : o;
+  return Array.isArray(v) ? v.map(label).join(', ') : label(String(v));
+}
+
+/** The group a question sits in, if any. */
+export function groupOf(section, index) {
+  for (let i = index; i >= 0; i--) if (section.questions[i].type === 'group') return section.questions[i].label?.trim() ? section.questions[i] : null;
+  return null;
+}
+/** Every visible question with its answer, for review, print, CSV and notifications. */
+export function answers(def, data, files, client) {
+  const hidden = hiddenNames(def, data);
+  return openSections(def, data).map(s => ({
+    id: s.id, title: s.title,
+    rows: s.questions.map((q, i) => ({ q, group: groupOf(s, i) })).filter(({ q }) => isInput(q) && !hidden.has(q.name))
+      .map(({ q, group }) => ({ q, name: q.name, group: fill(group?.label ?? '', data, client), label: fill(q.label, data, client), answer: answerText(q, data, files) })),
+  }));
+}
+
+/** Reasons a form cannot be published yet. */
+export function checkDef(def) {
+  const out = [], seen = new Map();
+  const condition = (c, at) => {
+    for (const r of rulesOf(c)) {
+      const parent = seen.get(r.name), op = r.op ?? 'is';
+      if (!parent || !isInput(parent)) out.push(`${at} depends on a question that does not come before it.`);
+      else if (!Object.hasOwn(OPS, op)) out.push(`${at} has a rule that cannot be checked.`);
+      else if (['is', 'not'].includes(op) && CHOICES.includes(parent.type) && !parent.options.includes(r.value)) out.push(`${at} depends on an answer that no longer exists.`);
+      else if (['gt', 'lt'].includes(op) && !Number.isFinite(Number(r.value))) out.push(`${at} compares with something that is not a number.`);
+    }
+  };
+  if (!def.title?.trim()) out.push('The form needs a title.');
+  if (!def.sections.some(s => s.questions.some(isInput))) out.push('Add at least one question.');
+  if (def.finish?.payAmount && !(Number(def.finish.payAmount) > 0)) out.push('The payment amount must be a number above zero.');
+  const ids = def.sections.map(s => s.id);
+  if (new Set(ids).size !== ids.length) out.push('Two sections share the same id.');
+  for (const s of def.sections) {
+    if (!s.title?.trim()) out.push('Every section needs a title.');
+    condition(s.showIf, `Section "${s.title}"`);
+    for (const q of s.questions) {
+      const at = `"${q.label || q.name}" in ${s.title}`;
+      if (!isInput(q) && !Object.hasOwn(BLOCKS, q.type)) out.push(`${at} has an unknown type.`);
+      if (isInput(q) && !q.label?.trim()) out.push(`A question in ${s.title} has no text.`);
+      if (!/^[a-z]\w*$/i.test(q.name ?? '') || q.name.endsWith('__other') || q.name in {}) out.push(`${at} has an invalid field name.`);
+      if (seen.has(q.name)) out.push(`${at} reuses the field name "${q.name}", so answers would overwrite each other.`);
+      if (CHOICES.includes(q.type) && !(Array.isArray(q.options) && q.options.length)) out.push(`${at} needs options.`);
+      if (q.type === 'widget' && !q.widget) out.push(`A saved widget in ${s.title} has not been chosen.`);
+      condition(q.showIf, at);
+      seen.set(q.name, q);
+    }
+  }
+  return out;
+}

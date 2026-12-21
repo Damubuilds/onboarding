@@ -1,0 +1,265 @@
+import { h, api, toast, copy, field, theme, when, safeUrl } from './ui.js';
+import { groupOf, isInput, answered, hiddenNames, openSections, checkAnswer, problems, answers, letter, EDITABLE, STATUS } from './rules.js';
+import { links, headerBar, footerBar, brand as logo } from './parts.js';
+import { t, setLang, lang } from './lang.js';
+import { API, page, key as keyOf } from './site.js';
+
+const app = document.getElementById('app');
+const kind = location.pathname.split('/').at(-2), key = keyOf();
+const base = `/api/r/${key}`, store = `onboarding:${key}`;
+let S; // everything the server knows about this response
+let at = 0; // index among the open sections; equal to their number on the review page
+const steps = () => openSections(S.def, S.data);
+let pending = {}, timer, saving, retry = 2000, saveLabel;
+
+let parts = {}; // the saved header and footer, if this form uses them
+const brand = d => !parts.header && h('div.brand', null, logo(d)), headLinks = d => !parts.header && h('nav', null, links(d.headerLinks));
+function render(...content) { app.replaceChildren(...[parts.header && headerBar(parts.header), ...content, parts.footer && footerBar(parts.footer)].filter(Boolean)); }
+function dress(x, design) {
+  parts = x.parts; setLang(x.language); document.documentElement.lang = lang();
+  theme(document.documentElement, design);
+  if (!document.getElementById('custom') && design.css) document.head.append(h('style', { id: 'custom' }, design.css));
+}
+const footer = d => (d.footer || d.footerLinks?.length > 0) && h('footer.foot', null, d.footer, links(d.footerLinks));
+const pageTitle = (title, lead, kicker) => h('header', null, kicker && h('p.kicker', null, kicker), h('h1', { tabindex: -1 }, title), lead && h('p.lead', null, lead));
+
+// ── Start page ────────────────────────────────────────────────
+async function start() {
+  const f = await api('GET', `/api/f/${key}`);
+  dress(f, f.design);
+  document.title = [f.title, f.design.brand].filter(Boolean).join(' | ');
+  const err = h('p.err', { role: 'alert' });
+  const input = (label, name, type, autocomplete, required) => h('div.q', null, h('label', { for: name }, label, required && h('span.req', null, t(' Required'))), h('input', { id: name, name, type, autocomplete, required }));
+  render(!parts.header && h('div.top', null, brand(f.design), h('span.grow'), headLinks(f.design)),
+    h('main', null, h('div.page', null, pageTitle(f.title, f.description),
+      h('form.card.q', { onsubmit: async e => {
+        e.preventDefault();
+        const btn = e.target.querySelector('.primary'); btn.disabled = true; err.textContent = '';
+        try { location.href = page('r', (await api('POST', `/api/f/${key}/start`, Object.fromEntries(new FormData(e.target)))).token); }
+        catch (x) { err.textContent = x.message; btn.disabled = false; }
+      } },
+      h('ul.facts', { style: 'margin-top:0' },
+        h('li', null, t('{sections} sections and {questions} questions. {required} required, so skip anything that does not apply.', { ...f, sections: f.sections.length })),
+        h('li', null, t('Every answer saves as you type.')),
+        h('li', null, t(f.anonymous ? 'Your answers are anonymous.' : 'You get a private link, so you can stop and come back on any device.'))),
+      !f.anonymous && [input(t('Your name'), 'name', 'text', 'name', true), input(t('Work email'), 'email', 'email', 'email', true), input(t('Company'), 'company', 'text', 'organization')],
+      err, h('div.go', null, f.canResume && h('button.btn', { type: 'button', onclick: async () => {
+        const email = document.getElementById('email');
+        if (!email.reportValidity()) return;
+        try { await api('POST', `/api/f/${key}/resume`, { email: email.value }); toast(t('If you already started, your link is on its way to that email.')); } catch (x) { toast(x.message, true); }
+      } }, t('Email me my existing link')), h('button.btn.primary', null, t('Start')))), footer(f.design))));
+}
+
+// ── Saving ────────────────────────────────────────────────────
+const remember = () => { try { Object.keys(pending).length ? localStorage.setItem(store, JSON.stringify(pending)) : localStorage.removeItem(store); } catch { /* private mode: the server copy still saves */ } };
+function showSave(text, bad) { if (saveLabel) { saveLabel.textContent = text; saveLabel.className = bad ? 'save bad' : 'save'; } }
+
+function change(name, value) {
+  S.data[name] = pending[name] = value;
+  remember(); showSave(t('Saving'));
+  clearTimeout(timer); timer = setTimeout(save, 700);
+}
+async function save() {
+  clearTimeout(timer);
+  while (saving) await saving.catch(() => {});
+  const changes = pending; pending = {};
+  saving = api('PATCH', base, { changes, done: S.done, section: steps()[at]?.id });
+  try { await saving; retry = 2000; remember(); showSave(t('Saved')); return true; }
+  catch (e) {
+    pending = { ...changes, ...pending }; remember();
+    if (e.status === 409 || e.status === 404) { showSave(t('Not saved'), true); toast(e.message, true); return false; }
+    showSave(t('Offline. Your answers are kept on this device.'), true);
+    timer = setTimeout(save, retry = Math.min(retry * 2, 60000));
+    return false;
+  } finally { saving = null; }
+}
+addEventListener('online', () => S && Object.keys(pending).length && save());
+addEventListener('beforeunload', e => { if (Object.keys(pending).length) { save(); e.preventDefault(); } });
+
+// ── Form ──────────────────────────────────────────────────────
+const counts = (s, hidden) => {
+  const qs = s.questions.filter(q => isInput(q) && !hidden.has(q.name));
+  return { total: qs.length, filled: qs.filter(q => answered(S.data[q.name])).length, bad: qs.some(q => answered(S.data[q.name]) ? checkAnswer(q, S.data) : S.done.includes(s.id) && q.required) };
+};
+
+function progress() {
+  const list = steps(), n = list.length, done = list.filter(s => S.done.includes(s.id)).length, pct = Math.round(done / n * 100), style = S.def.design.progress;
+  const text = t('{done} of {n} sections done', { done, n });
+  if (style === 'percent') return h('div.progress', null, h('span.percent', null, `${pct}%`), text);
+  if (style === 'steps' || style === 'dots') return h('div.progress', null, h(style === 'dots' ? 'div.pips.dots' : 'div.pips', { 'aria-hidden': 'true' },
+    list.map((s, i) => h(i === at ? 'i.now' : S.done.includes(s.id) ? 'i.done' : 'i'))), text);
+  return h('div.progress', null, h('div.track', { 'aria-hidden': 'true' }, h('i', { style: `width:${pct}%` })), text);
+}
+
+function sideList() {
+  const hidden = hiddenNames(S.def, S.data);
+  return h('ol.steps', null, steps().map((s, i) => {
+    const c = counts(s, hidden), done = S.done.includes(s.id);
+    return h('li', null, h(`button${c.bad ? '.bad' : done ? '.done' : ''}`, { type: 'button', 'aria-current': i === at ? 'step' : null, onclick: () => go(i) },
+      h('b', null, letter(i)), h('span', null, s.title), h('small', null, c.bad ? t('Check') : done ? t('Done') : c.total ? `${c.filled}/${c.total}` : '')));
+  }), h('li', null, h('button', { type: 'button', 'aria-current': at === steps().length ? 'step' : null, onclick: () => go(steps().length) }, h('b', null), h('span', null, t('Review and submit')))), h('li.phonecopy', null, h('button', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, h('b', null), h('span', null, t('Copy my link')))));
+}
+
+function frame(content) {
+  const d = S.def.design, side = h('nav.side', { id: 'sections', 'aria-label': 'Form sections' }, sideList());
+  saveLabel = h('span.save', { role: 'status' }, t(Object.keys(pending).length ? 'Saving' : 'Saved'));
+  const menu = h('button.btn.menu', { type: 'button', 'aria-controls': 'sections', 'aria-expanded': 'false', onclick: () => menu.setAttribute('aria-expanded', side.classList.toggle('open')) }, t('Sections'));
+  render(h('div.top', null, menu, brand(d), headLinks(d), progress(), saveLabel, h('button.btn.copy', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, t('Copy my link'))),
+    h('div.shell', null, side, h('main', null, content, footer(d))));
+}
+
+async function go(i, focusName) {
+  at = Math.max(0, Math.min(i, steps().length));
+  history.replaceState(null, '', (editing ? '#edit' : '#') + (at + 1));
+  at === steps().length ? review() : section(focusName);
+  scrollTo(0, 0);
+  const target = focusName && app.querySelector(`.q[data-name="${focusName}"]`);
+  if (target) { target.scrollIntoView({ block: 'center' }); target.querySelector('input, textarea, select')?.focus(); } else app.querySelector('h1')?.focus({ preventScroll: true });
+  save();
+}
+
+function section(problem) {
+  const s = steps()[at], nodes = new Map();
+  const showError = q => {
+    const node = nodes.get(q.name), message = checkAnswer(q, S.data);
+    node.classList.toggle('invalid', !!message);
+    node.querySelector('.err').textContent = message;
+    node.querySelectorAll('input, select, textarea').forEach(i => i.setAttribute('aria-invalid', !!message));
+    return message;
+  };
+  const refresh = () => {
+    const hidden = hiddenNames(S.def, S.data);
+    for (const [name, node] of nodes) node.hidden = hidden.has(name);
+    app.querySelector('.side')?.replaceChildren(sideList());
+  };
+  const ctx = {
+    data: S.data, client: S.client, widgets: parts.widgets, get files() { return S.files; }, token: key,
+    change(name, value) {
+      change(name, value); refresh();
+      const q = s.questions.find(x => x.name === name);
+      if (q && nodes.get(name).classList.contains('invalid')) showError(q);
+    },
+    async upload(q, list) {
+      for (const file of list) {
+        if (file.size > S.maxUpload) { toast(t('{file} is larger than {n} MB.', { file: file.name, n: Math.round(S.maxUpload / 1048576) }), true); continue; }
+        toast(t('Uploading {file}', { file: file.name }));
+        try { const f = await api('POST', `${base}/files/${q.name}`, null, file); S.files.push(f); S.data[q.name] = [...S.data[q.name] ?? [], f.id]; redraw(q); toast(t('{file} uploaded', { file: f.name })); }
+        catch (e) { toast(t('{file} did not upload. {why}', { file: file.name, why: e.message }), true); }
+      }
+    },
+    async removeFile(q, id) {
+      try { await api('DELETE', `${base}/files/${id}`); S.files = S.files.filter(f => f.id !== id); S.data[q.name] = S.data[q.name].filter(x => x !== id); redraw(q); }
+      catch (e) { toast(e.message, true); }
+    },
+  };
+  const draw = q => {
+    const node = field(q, ctx);
+    if (!node) return null;
+    if (q.type !== 'group' && groupOf(s, s.questions.indexOf(q))) node.classList.add('ingroup');
+    nodes.set(q.name, node);
+    if (isInput(q)) node.addEventListener('focusout', () => answered(S.data[q.name]) && showError(q));
+    return node;
+  };
+  const redraw = q => { const old = nodes.get(q.name); old.replaceWith(draw(q)); refresh(); };
+
+  const agencyNote = S.status === 'changes' && S.messages.findLast(m => m.kind === 'agency');
+  const form = h('form', { novalidate: true, onsubmit: e => {
+    e.preventDefault();
+    const hidden = hiddenNames(S.def, S.data), bad = s.questions.filter(q => isInput(q) && !hidden.has(q.name) && showError(q));
+    if (bad.length) { nodes.get(bad[0].name).querySelector('input, select, textarea').focus(); return toast(t(bad.length === 1 ? 'One answer needs another look.' : '{n} answers need another look.', { n: bad.length }), true); }
+    if (!S.done.includes(s.id)) S.done.push(s.id);
+    go(at + 1);
+  } }, h('div.card', null, s.questions.map(draw)),
+  h('div.go', null, at > 0 && h('button.btn', { type: 'button', onclick: () => go(at - 1) }, t('Back')), h('button.btn', { type: 'button', onclick: async () => { if (await save()) toast(t('Saved. You can close this page and come back with the same link.')); } }, t('Save')),
+    h('button.btn.primary', null, (at === steps().length - 1 ? '' : S.def.design.nextLabel) || t(at === steps().length - 1 ? 'Review answers' : 'Save and continue'))));
+  frame(h('div.page', null, agencyNote && h('div.notice', null, h('strong', null, t('We asked for a few changes')), agencyNote.text), pageTitle(s.title, s.description, t('Section {x}', { x: letter(at) })), form));
+  refresh();
+  for (const q of s.questions) if (isInput(q) && (answered(S.data[q.name]) || q.name === problem)) showError(q);
+}
+
+const answerCards = (bad, edit) => answers(S.def, S.data, S.files, S.client).map((s, i) => h('section.card.review', null,
+  h('h2', null, s.title, edit && h('button.btn.quiet.noprint', { type: 'button', 'aria-label': `${t('Edit')} ${s.title}`, onclick: () => go(i) }, t('Edit'))),
+  h('dl', null, s.rows.map((r, j) => {
+    const message = bad.get(r.name);
+    return [r.group && r.group !== s.rows[j - 1]?.group && h('h3.groupname', null, r.group), h('div', null, h('dt', null, r.label), r.answer && h('dd', null, r.answer),
+      message ? h('dd.err', null, message + ' ', h('button.clear', { type: 'button', onclick: () => go(i, r.name) }, t('Fix this'))) : !r.answer && h('dd.none', null, t('Skipped')))];
+  }))));
+
+function review() {
+  const list = problems(S.def, S.data), bad = new Map(list.map(p => [p.name, p.message]));
+  const label = S.def.design.submitLabel || t('Submit my answers');
+  const submit = editing ? h('button.btn.primary', { type: 'button', onclick: async () => { if (await save()) location.href = page('admin') + '#/submission/' + S.staff; } }, 'Finish editing') : h('button.btn.primary', { type: 'button', disabled: bad.size > 0, onclick: async () => {
+    submit.disabled = true; submit.textContent = t('Submitting');
+    try {
+      if (!await save()) throw new Error(t('Your latest answers have not saved yet. Check your connection and try again.'));
+      await api('POST', `${base}/submit`);
+      await load(); status(); scrollTo(0, 0); app.querySelector('h1').focus();
+    } catch (e) { toast(e.message, true); if (e.errors) review(); else { submit.disabled = false; submit.textContent = label; } }
+  } }, label);
+  frame(h('div.page', null, pageTitle(t('Review your answers'), t('Check everything below, then submit. You will still be able to read your answers afterwards.')),
+    bad.size > 0 && h('div.notice.bad', { role: 'alert' }, h('strong', null, t(bad.size === 1 ? 'One answer needs fixing before you can submit' : '{n} answers need fixing before you can submit', { n: bad.size })),
+      list.map(p => h('button.clear', { type: 'button', style: 'display:block', onclick: () => go(steps().findIndex(s => s.id === p.section), p.name) }, S.def.sections.flatMap(s => s.questions).find(q => q.name === p.name).label))),
+    answerCards(bad, true), h('div.go', null, h('button.btn', { type: 'button', onclick: () => go(at - 1) }, t('Back')), submit)));
+}
+
+// ── After submitting ──────────────────────────────────────────
+function status() {
+  saveLabel = null;
+  const { design: d, finish: f } = S.def, order = ['submitted', 'review', 'approved', 'complete'], now = order.indexOf(S.status);
+  const text = h('textarea', { id: 'msg', rows: 3, maxlength: 5000 });
+  const payLabel = f.payLabel || S.due?.label, pay = payLabel && !S.paid && (S.methods.length > 0 || safeUrl(f.payUrl) || f.payInfo);
+  const payWith = m => async e => {
+    e.target.disabled = true;
+    try { const out = await api('POST', `${base}/pay`, { method: m.id }); if (out.url) return location.assign(out.url); await load(); status(); toast(t('Thank you. We will confirm when it arrives.')); }
+    catch (x) { toast(x.message, true); e.target.disabled = false; }
+  };
+  const account = h('form', { onsubmit: async e => { e.preventDefault(); try { await api('POST', `${base}/account`, Object.fromEntries(new FormData(e.target))); location.href = page('portal'); } catch (x) { toast(x.message, true); } } },
+    h('p', { style: 'margin-bottom:14px' }, t('Set a password to see all your forms and payments in one place.')), h('div.q', null, h('label', { for: 'newpw' }, t('New password')), h('p.help', null, t('At least 10 characters')), h('input', { id: 'newpw', name: 'password', type: 'password', autocomplete: 'new-password', minlength: 10, required: true })), h('div.go', null, h('button.btn.primary', null, t('Create a login'))));
+  render(h('div.top', null, brand(d), h('span.grow'), headLinks(d), h('button.btn.copy', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, t('Copy my link'))),
+    h('main', null, h('div.page', null, pageTitle(f.title, f.message),
+      h('section.card.noprint', null, h('h2', null, t('Where things stand')), S.submitted && h('p', null, t('Submitted {when}', { when: when(S.submitted) })),
+        h('ol.track-status', null, order.map((s, i) => h(`li${i < now || S.status === 'complete' ? '.done' : i === now ? '.now' : ''}`, { 'aria-current': i === now ? 'step' : null }, t(STATUS[s]))))),
+      pay && h('section.card.noprint', null, h('h2', null, payLabel), S.due && h('p.due', null, t('Amount due: {amount}', { amount: S.due.text })), f.payInfo && h('p.notetext', null, f.payInfo),
+        S.methods.map(m => m.info === undefined ? h('div.payway', null, h('button.btn.primary', { type: 'button', onclick: payWith(m) }, t('Pay with {method}', { method: t(m.label) })))
+          : h('div.payway', null, h('h3', null, t(m.label)), h('p.notetext', null, m.info), S.waiting.includes(m.id) ? h('p', null, t('Thank you. We will confirm when it arrives.')) : h('button.btn', { type: 'button', onclick: payWith(m) }, t('I have paid this way')))),
+        safeUrl(f.payUrl) && h('div.go', null, h('a.btn.primary', { href: f.payUrl, target: '_blank', rel: 'noopener' }, t('Go to payment')))),
+      payLabel && S.paid && h('section.card.noprint', null, h('h2', null, payLabel), h('p', null, t('Payment received. Thank you.'))),
+      h('section.card.noprint', null, h('h2', null, t('Messages')),
+        S.messages.length > 0 && h('ul.msgs', null, S.messages.map(m => h(m.kind === 'client' ? 'li.me' : 'li', null, h('small', null, `${m.kind === 'client' ? t('You') : d.brand}, ${when(m.at)}`), m.text))),
+        h('form', { onsubmit: async e => {
+          e.preventDefault();
+          try { await api('POST', `${base}/message`, { text: text.value }); await load(); status(); toast(t('Message sent')); } catch (x) { toast(x.message, true); }
+        } }, h('div.q', null, h('label', { for: 'msg' }, t('Write to us')), text), h('div.go', null, h('button.btn.primary', null, t('Send message')))),
+        S.support && h('p.help', { style: 'margin-top:14px' }, t('Or email '), h('a', { href: `mailto:${S.support}` }, S.support))),
+      S.canAccount && h('section.card.noprint', null, h('h2', null, t('Create a login')), account),
+      h('div.go.noprint', { style: 'margin-bottom:20px' }, h('h2', null, t('Your answers')), h('div', { style: 'display:flex;gap:10px' }, h('button.btn', { type: 'button', onclick: () => print() }, t('Print')), h('a.btn', { href: `${API}${base}/pdf` }, t('Download PDF')))),
+      answerCards(new Map(), false), footer(d))));
+}
+
+async function load() {
+  S = await api('GET', base);
+  dress(S, S.def.design);
+  document.title = [S.def.title, S.def.design.brand].filter(Boolean).join(' | ');
+}
+
+const editing = location.hash.startsWith('#edit'); // a team member correcting answers
+try {
+  if (kind === 'f') await start();
+  else {
+    await load();
+    if (new URLSearchParams(location.search).has('paid')) {
+      history.replaceState(null, '', `${location.pathname}?${key}`);
+      const { paid } = await api('POST', `${base}/pay/check`);
+      await load();
+      if (!paid) toast(t('We are checking your payment. Reload this page in a minute if it still shows as due.'));
+    }
+    if (EDITABLE.includes(S.status) || (editing && S.staff)) {
+      try { pending = JSON.parse(localStorage.getItem(store)) ?? {}; } catch { pending = {}; }
+      Object.assign(S.data, pending); // anything typed while offline
+      const hash = Number(location.hash.replace(/\D/g, ''));
+      go(hash ? hash - 1 : Math.max(0, steps().findIndex(s => s.id === S.section)));
+    } else status();
+  }
+} catch (e) {
+  app.replaceChildren(h('main', null, h('div.page', null, pageTitle(t('We could not open this form'), e.status ? e.message : t('Check your connection, then reload the page.')))));
+}

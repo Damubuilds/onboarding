@@ -1,0 +1,471 @@
+import { h, api as call, toast, dialog, confirmBox, copy, size, when, dates, safeUrl, fileUrl, signedIn } from './ui.js';
+import { API, ROOT, page } from './site.js';
+
+if (top !== self) throw new Error('The admin only opens as its own page.'); // nobody can frame it and trick a click
+import { STATUS, answers, letter } from './rules.js';
+import { timeline, bars } from './charts.js';
+import { builder } from './builder.js';
+import { logoEditor } from './logo.js';
+import { headers, footers, widgets, portals, pages } from './studio.js';
+import { scripts, payments, emailSettings, integrations, workflows, team, profile, general, sync } from './config.js';
+
+const app = document.getElementById('app');
+/** Downloads need your sign-in, which a plain link cannot carry, so they are fetched and saved here. */
+export async function download(href) {
+  try {
+    const res = await fetch(API + href, { headers: signedIn() });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'The download did not work.');
+    h('a', { href: URL.createObjectURL(await res.blob()), download: decodeURIComponent(/filename\*?=(?:UTF-8'')?"?([^";]+)/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'download') }).click();
+  } catch (x) { toast(x.message, true); }
+}
+document.addEventListener('click', e => {
+  const a = e.target.closest?.('a[href^="/api/"], a[href^="/r/"]');
+  if (!a) return;
+  e.preventDefault();
+  const href = a.getAttribute('href');
+  if (href.startsWith('/r/')) open(page('r', href.slice(3)), '_blank', 'noopener'); // the client's form, opened by staff
+  else download(href);
+});
+export let settings = {};
+export async function refresh() { settings = await api('GET', 'settings'); dates.zone = settings.timezone; dates.style = settings.dateFormat; }
+
+export async function api(method, url, body, file) {
+  try { return await call(method, '/api/admin/' + url, body, file); }
+  catch (e) { if (e.status === 401) signIn(); throw e; }
+}
+/** Wraps a click or submit handler: shows failures and blocks double clicks. */
+export const act = fn => async e => {
+  e?.preventDefault?.();
+  const btn = e?.submitter ?? (e?.currentTarget?.tagName === 'BUTTON' ? e.currentTarget : null);
+  if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+  try { await fn(e); } catch (x) { toast(x.message, true); } finally { if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); } }
+};
+export const btn = (label, fn, cls = '') => h('button.btn' + cls, { type: 'button', onclick: act(fn) }, label);
+export const f = (label, control, hint) => h('label.f', null, h('span', null, label), control, hint && h('small', null, hint));
+export const check = (label, attrs) => h('label.check', null, h('input', { type: 'checkbox', ...attrs }), label);
+export const options = list => Object.entries(list).map(([k, v]) => h('option', { value: k }, v));
+/** publicUrl('/r/TOKEN'): the link to send people. baseUrl is your public address, when set. */
+export const publicUrl = p => { const [, kind, k = ''] = p.split('/'); return settings.baseUrl ? `${settings.baseUrl}/${kind}/${k ? '?' + k : ''}` : page(kind, k); };
+export const isAdmin = () => settings.me.role === 'admin';
+export const sure = async (title, text, label, fn) => { if (await confirmBox(title, text, label)) await fn(); };
+
+const tag = s => h(`span.tag.${s}`, null, STATUS[s]);
+export const who = r => r.company || r.name || r.email;
+export const empty = (text, action) => h('div.empty', null, h('p', null, text), action);
+export const table = (heads, rows, none) => rows.length ? h('div.tablewrap', null, h('table', null, h('thead', null, h('tr', null, heads.map(x => h(x.startsWith('#') ? 'th.num' : 'th', null, x.replace('#', ''))))), h('tbody', null, rows))) : h('div.panel', null, none);
+const feed = (events, named) => events.length ? h('ul.feed', null, events.map(e => h(`li.${e.kind}`, null, h('small', null, [named && who(e), { agency: 'You wrote', client: 'Client wrote' }[e.kind], when(e.at)].filter(Boolean).join(', ')), named && e.response_id ? h('a', { href: '#/submission/' + e.response_id }, e.text) : e.text))) : h('p.muted', null, 'Nothing yet.');
+export function pickFile(accept, fn, multiple) { const i = h('input', { type: 'file', accept, multiple, onchange: act(() => fn([...i.files])) }); i.click(); }
+export const upload = async file => '/files/' + (await api('POST', 'files', null, file)).id;
+
+/** A table that sorts by its headings and shows 50 rows at a time. columns: [heading, cell, sort value?] */
+export function grid(columns, rows, none, picked) {
+  const PAGE = 50, box = h('div'); let by = -1, down = false, page = 0;
+  const draw = () => {
+    const key = columns[by]?.[2], list = key ? rows.toSorted((a, b) => { const x = key(a) ?? '', y = key(b) ?? ''; return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * (down ? -1 : 1); }) : rows;
+    const last = Math.max(0, Math.ceil(list.length / PAGE) - 1); page = Math.min(page, last);
+    const shown = list.slice(page * PAGE, (page + 1) * PAGE);
+    const all = picked && h('input', { type: 'checkbox', 'aria-label': 'Select all on this page', checked: shown.length > 0 && shown.every(r => picked.has(r.id)), onchange: e => { for (const r of shown) e.target.checked ? picked.add(r.id) : picked.delete(r.id); picked.changed(); draw(); } });
+    box.replaceChildren(rows.length ? h('div.tablewrap', null, h('table', null, h('thead', null, h('tr', null, picked && h('th', null, all), columns.map(([name, , sort], i) => h(name.startsWith('#') ? 'th.num' : 'th', { 'aria-sort': i === by ? down ? 'descending' : 'ascending' : null },
+      sort ? h('button', { type: 'button', onclick: () => { down = by === i && !down; by = i; draw(); } }, name.replace('#', ''), i === by && (down ? ' ↓' : ' ↑')) : name.replace('#', ''))))),
+    h('tbody', null, shown.map(r => h('tr', null, picked && h('td', null, h('input', { type: 'checkbox', 'aria-label': 'Select ' + who(r), checked: picked.has(r.id), onchange: e => { e.target.checked ? picked.add(r.id) : picked.delete(r.id); picked.changed(); } })), columns.map(([name, cell]) => h(name.startsWith('#') ? 'td.num' : 'td', null, cell(r)))))))) : h('div.panel', null, none),
+    last > 0 && h('div.row.pager', null, btn('Previous', () => { page--; draw(); }, '.small'), h('span.muted', null, `Page ${page + 1} of ${last + 1}, ${list.length} in total`), btn('Next', () => { page++; draw(); }, '.small')) || '');
+    const [prev, next] = box.querySelectorAll('.pager .btn'); if (prev) { prev.disabled = page === 0; next.disabled = page === last; }
+  };
+  draw(); return box;
+}
+/** Cards 60 at a time with a "Show more" button, so thousands of rows stay quick on a phone. */
+export function cardList(cls, rows, card) {
+  const box = h(cls), more = h('button.btn.more', { type: 'button', onclick: () => add() }), add = () => {
+    box.append(...rows.slice(box.children.length, box.children.length + 60).map(card));
+    more.hidden = box.children.length >= rows.length; more.textContent = `Show more (${rows.length - box.children.length} left)`;
+  };
+  add(); return h('div', null, box, more);
+}
+// ── Folders, the same on every list ───────────────────────────
+const openFolder = {};
+/** Folder chips with counts over a list, and moving what you ticked. Set fold.rows and fold.draw, then call fold.paint(). */
+export async function folders(kind, again, picked = new Set()) {
+  const names = await api('GET', 'folders/' + kind), at = () => openFolder[kind] ?? '', bar = h('div.folders', { role: 'group', 'aria-label': 'Folders' });
+  const ask = (title, value, fn) => { const i = h('input', { value, required: true, maxlength: 60 }), d = dialog(title, h('form.stack', { id: 'folder', onsubmit: act(async () => { await fn(i.value.trim()); d.close(); }) }, f('Folder name', i)), [h('button.btn.primary', { form: 'folder' }, 'Save')]); i.select(); };
+  const go = async name => { openFolder[kind] = name; picked.clear?.(); await again(); };
+  const move = h('select', { 'aria-label': 'Move ticked items to a folder', onchange: act(async e => {
+    const to = e.target.value; e.target.value = '#';
+    if (to === '#') return;
+    const { n } = await api('POST', `folders/${kind}/move`, { ids: [...picked], folder: to });
+    toast(`${n} moved ${to ? 'to ' + to : 'out of their folder'}`); picked.clear(); await again();
+  }) });
+  const before = picked.changed;
+  picked.changed = () => { before?.(); move.disabled = !picked.size; move.replaceChildren(h('option', { value: '#' }, picked.size ? `Move ${picked.size} to…` : 'Tick items to move them'), names.map(x => h('option', { value: x }, x)), h('option', { value: '' }, 'No folder')); };
+  const fold = { bar, picked, rows: [], draw: null,
+    only: rows => rows.filter(r => !at() || (at() === '/none' ? !r.folder : r.folder === at())),
+    tick: r => h('input.tick', { type: 'checkbox', 'aria-label': 'Tick ' + (r.title || r.name || r.email || r.id), checked: picked.has(r.id), onclick: e => e.stopPropagation(), onchange: e => { e.target.checked ? picked.add(r.id) : picked.delete(r.id); picked.changed(); } }),
+    paint() {
+      const cur = at(), named = cur && cur !== '/none', count = test => fold.rows.filter(test).length;
+      const chip = (v, label, n) => h('button.chip', { type: 'button', 'aria-pressed': String(cur === v), onclick: () => { openFolder[kind] = v; fold.paint(); fold.draw?.(); }, ondragover: e => v !== '' && e.preventDefault(), ondrop: act(async e => { e.preventDefault(); const ids = e.dataTransfer.getData('text/ids'); if (!ids) return; await api('POST', `folders/${kind}/move`, { ids: ids.split(','), folder: v === '/none' ? '' : v }); toast('Moved'); await again(); }) }, label, h('small', null, n));
+      bar.replaceChildren(chip('', 'All', fold.rows.length), ...names.map(x => chip(x, x, count(r => r.folder === x))), chip('/none', 'No folder', count(r => !r.folder)), h('span.grow'),
+        btn('New folder', () => ask('New folder', '', async name => { await api('POST', 'folders/' + kind, { name }); await go(name); }), '.small.quiet'),
+        named && btn('Rename', () => ask('Rename folder', cur, async to => { await api('PUT', 'folders/' + kind, { name: cur, to }); await go(to); }), '.small.quiet'),
+        named && btn('Delete folder', () => sure('Delete this folder?', 'What is inside stays, just without a folder.', 'Delete folder', async () => { await api('POST', `folders/${kind}/remove`, { name: cur }); await go(''); }), '.small.quiet'), move);
+      picked.changed();
+    } };
+  if (at() && at() !== '/none' && !names.includes(at())) openFolder[kind] = '';
+  return fold;
+}
+/** Lets a row or card be dragged onto a folder chip, with everything else that is ticked. */
+export const dragRow = (fold, r) => ({ draggable: 'true', ondragstart: e => e.dataTransfer.setData('text/ids', [...new Set([r.id, ...fold.picked])].join(',')) });
+
+const exportBtns = path => [['CSV', 'csv'], ['Excel', 'xlsx']].map(([label, as]) => h('a.btn', { href: `/api/admin/export/${path}${path.includes('?') ? '&' : '?'}as=${as}` }, `Export ${label}`));
+
+// ── Shell ─────────────────────────────────────────────────────
+const ICON = { calendar: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4', sync: 'M4 12a8 8 0 0114-5l2-2v6h-6l2-2a5 5 0 00-9 3M20 12a8 8 0 01-14 5l-2 2v-6h6l-2 2a5 5 0 009-3', home: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', form: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3', inbox: 'M3 13l3-9h12l3 9v7H3zM3 13h5l2 3h4l2-3h5', users: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-7 7-7s7 3 7 7M16 3a4 4 0 010 8M22 21c0-3-1.500-5.500-4-6.500', folder: 'M3 5h6l2 3h10v12H3z', card: 'M2 5h20v14H2zM2 10h20', chart: 'M4 20V10M10 20V4M16 20v-8M22 20H2',
+  pen: 'M4 20l1-5L16 4l4 4L9 19z', poll: 'M4 5h16M4 12h10M4 19h6', door: 'M5 21V3h14v18M3 21h18M15 12h.1', top: 'M3 4h18v16H3zM3 9h18', foot: 'M3 4h18v16H3zM3 15h18', plug: 'M9 3v6M15 3v6M6 9h12v3a6 6 0 01-12 0zM12 18v4', page: 'M6 2h8l5 5v15H6zM14 2v5h5', image: 'M3 4h18v16H3zM3 17l5-5 4 4 3-3 6 5M15 9h.1', code: 'M8 6l-6 6 6 6M16 6l6 6-6 6', mail: 'M2 5h20v14H2zM2 6l10 8L22 6', link: 'M10 14a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1M14 10a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1', flow: 'M3 3h6v6H3zM15 15h6v6h-6zM6 9v9h9', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6', box: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10' };
+function icon(name) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'icon'); p.setAttribute('d', ICON[name]); s.append(p); return s; }
+const NAV = [
+  ['Main menu', [['', 'Dashboard', 'home'], ['forms', 'My Forms', 'form'], ['submissions', 'Submissions', 'inbox'], ['contacts', 'CRM / Contacts', 'users'], ['bookings', 'Bookings', 'calendar'], ['files', 'File Manager', 'folder'], ['payments', 'Payments', 'card'], ['analytics', 'Analytics', 'chart']]],
+  ['Builder tools', [['builder', 'Form Builder', 'pen'], ['surveys', 'Survey Builder', 'poll'], ['portals', 'Portal Builder', 'door'], ['headers', 'Headers', 'top'], ['footers', 'Footers', 'foot'], ['widgets', 'Widgets', 'box'], ['pages', 'Custom Pages', 'page'], ['logo', 'Logo Editor', 'image']]],
+  ['Settings', [['scripts', 'Google Scripts', 'code', 1], ['email', 'Email Settings', 'mail', 1], ['integrations', 'Integrations', 'link', 1], ['sync', 'Airtable and Sheets', 'sync', 1], ['workflows', 'Workflows', 'flow', 1], ['team', 'Team', 'users', 1], ['settings', 'General Settings', 'gear', 1]]],
+];
+const PARENT = { submission: 'submissions', contact: 'contacts', stats: 'forms' };
+const remembered = k => { try { return localStorage.getItem(k); } catch { return null; } };
+
+function signIn() {
+  const pw = h('input', { type: 'password', id: 'pw', autocomplete: 'current-password', required: true }), email = h('input', { id: 'email', autocomplete: 'username', value: 'admin' }), err = h('p.err', { role: 'alert' });
+  document.querySelectorAll('dialog').forEach(d => d.close());
+  app.replaceChildren(h('form.login', { onsubmit: async e => {
+    e.preventDefault();
+    try { await call('POST', '/api/login', { email: email.value, password: pw.value }); await boot(); } catch (x) { err.textContent = x.message; pw.select(); }
+  } }, h('h1', null, 'Admin sign in'), h('div.q', null, h('label', { for: 'email' }, 'Email'), email), h('div.q', null, h('label', { for: 'pw' }, 'Password'), pw, err), h('button.btn.primary', null, 'Sign in'), h('p.muted', null, 'Are you a client? ', h('a', { href: page('portal') }, 'Go to the client portal'))));
+  pw.focus();
+}
+const help = () => dialog('Help', h('div.stack', null, [['Send a form to a client', 'Press Create, then Invite a client. Choose only the sections they need, and send the private link.'], ['Change a form', 'Open it in the Form Builder. Edits save on their own but clients see them only after you press Publish.'], ['Ask for corrections', 'Open the submission, set the status to Changes requested and write what is missing. The form reopens for the client.'], ['Get paid', 'Add your Stripe, PayPal, Zelle or bank details under Payments, then set an amount on the form under Finish.'], ['Send email', 'Set up Email Settings (SMTP) or Google Scripts. Without one of them you copy links and send them yourself.']].map(([t, d]) => h('div', null, h('strong', null, t), h('p', null, d))), h('p.muted', null, 'In the builder: Ctrl+Z undoes, Ctrl+Shift+Z redoes.')));
+
+async function bell(button) {
+  const { events } = await api('GET', 'bell');
+  const d = dialog('Notifications', feed(events, true));
+  d.addEventListener('click', e => e.target.closest('a') && d.close());
+  await api('POST', 'bell'); button.querySelector('b')?.remove();
+}
+function searchBox() {
+  const out = h('div.found', { hidden: true }), input = h('input', { type: 'search', placeholder: 'Search clients, forms and answers', 'aria-label': 'Search everything' }); let run = 0, timer;
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(act(async () => {
+    const mine = ++run, rows = input.value.trim().length > 1 ? await api('GET', 'search?q=' + encodeURIComponent(input.value)) : null;
+    if (mine !== run) return;
+    out.hidden = !rows; out.replaceChildren(...(rows ?? []).map(r => h('a', { href: r.href }, h('small', null, r.kind), r.title, r.sub && h('span', null, r.sub))), rows && !rows.length ? h('p.muted', null, 'Nothing found.') : '');
+  }), 250); });
+  return h('div.search', { role: 'search', onkeydown: e => { if (e.key === 'Escape') out.hidden = true; }, onfocusout: e => { if (!e.currentTarget.contains(e.relatedTarget)) setTimeout(() => { out.hidden = true; }, 150); } }, input, out);
+}
+export function show(title, actions, ...body) {
+  const page = location.hash.slice(2).split('/')[0], here = PARENT[page] ?? page, groups = NAV.map(([name, items]) => [name, items.filter(x => !x[3] || isAdmin())]).filter(x => x[1].length), entry = groups.flatMap(g => g[1].map(x => [g[0], ...x])).find(x => x[1] === here);
+  const me = settings.me, bellBtn = h('button.btn.quiet.bell', { type: 'button', onclick: act(e => bell(bellBtn)) }, 'Notifications');
+  api('GET', 'bell').then(({ unread }) => unread && bellBtn.append(h('b', { 'aria-label': `${unread} new` }, unread > 99 ? '99+' : unread))).catch(() => {});
+  document.title = `${title} | ${settings.agency || 'Onboarding'}`;
+  // On a phone .small means the menu is open, so start closed there and close it after a tap
+  const phone = matchMedia('(max-width: 820px)').matches, frame = h(remembered('rail') === 'small' && !phone ? 'div.frame.small' : 'div.frame', { onclick: e => { if (matchMedia('(max-width: 820px)').matches && e.target.closest('.rail a')) frame.classList.remove('small'); } },
+    h('header.bar', null, h('button.btn.quiet', { type: 'button', 'aria-label': 'Show or hide the menu', onclick: () => { const s = frame.classList.toggle('small'); try { localStorage.setItem('rail', s ? 'small' : ''); } catch { /* private mode */ } } }, '☰'),
+      h('a.brand', { href: '#/' }, safeUrl(settings.logo) ? h('img', { src: safeUrl(settings.logo), alt: settings.agency || 'Home' }) : settings.agency || 'Onboarding'), h('a.editlogo', { href: '#/logo' }, 'Edit logo'), searchBox(),
+      h('button.btn.quiet', { type: 'button', onclick: help }, 'Help'), bellBtn, btn('Create', () => createNew(), '.primary'),
+      h('details.user', null, h('summary', { 'aria-label': 'Your account' }, h('span.avatar', null, (me.name || me.email).slice(0, 2).toUpperCase())), h('div', null, h('p', null, h('strong', null, me.name || me.email), h('small', null, me.role === 'admin' ? 'Admin' : 'Team member')), h('a', { href: '#/profile' }, 'My profile'), isAdmin() && h('a', { href: '#/settings' }, 'Settings'), h('button', { type: 'button', onclick: act(async () => { await call('POST', '/api/logout'); signIn(); }) }, 'Sign out')))),
+    h('nav.rail', { 'aria-label': 'Admin' }, groups.map(([name, items]) => [h('h2', null, name), items.map(([id, label, i]) => h('a', { href: '#/' + id, title: label, 'aria-current': id === here ? 'page' : null }, icon(i), h('span', null, label)))])),
+    h('main.main', null, here !== '' && h('nav.crumbs', { 'aria-label': 'Breadcrumb' }, h('a', { href: '#/' }, 'Home'), entry && [h('span', null, entry[0]), PARENT[page] ? h('a', { href: '#/' + here }, entry[2]) : null], h('span', { 'aria-current': 'page' }, title)), h('div.head', null, h('h1', { tabindex: -1 }, title), h('div.row', null, actions)), body));
+  app.replaceChildren(frame);
+  app.querySelector('h1').focus({ preventScroll: true });
+}
+
+// ── Create new ────────────────────────────────────────────────
+const q = (type, name, label, x) => ({ type, name, label, ...x });
+export const blank = (title = 'Untitled form', questions = []) => ({ title, description: '', sections: [{ id: 's1', title: 'Section one', description: '', questions }], design: { brand: settings.agency || 'YOUR BRAND', logo: settings.logo || '', primary: settings.primary || '#dc2626', background: '#f4f4f2', font: settings.font || 'Inter', width: 760, progress: 'bar', headerLinks: [], footer: '', footerLinks: [] }, finish: { title: 'Thank you', message: 'We will review your answers and reply on this page.', payLabel: '', payUrl: '', payInfo: '' } });
+const TEMPLATES = {
+  'Client onboarding': ['The full 23-section questionnaire', () => ({ onboarding: true })],
+  'Contact form': ['Name, email, message and source', () => ({ def: { ...blank('Contact form', [q('text', 'subject', 'What is this about?'), q('textarea', 'message', 'Message', { required: true }), q('select', 'source', 'How did you hear about us?', { options: ['Google Search', 'Social Media', 'Referral', 'Other'] })]), description: 'We would love to hear from you.' } })],
+  'Booking request': ['Date, time, length and details', () => ({ def: blank('Booking request', [q('select', 'service', 'What would you like to book?', { required: true, options: ['Studio session', 'Consultation', 'Other'] }), q('date', 'booking_date', 'Preferred date', { required: true }), q('time', 'booking_time', 'Preferred time'), q('number', 'people', 'How many people?', { min: 1 }), q('textarea', 'details', 'Anything we should prepare?')]) })],
+  'Satisfaction survey': ['Two steps that branch on the score', () => { const d = blank('How did we do?', [q('rating', 'score', 'How satisfied are you?', { required: true, max: 5 }), q('radio', 'again', 'Would you work with us again?', { required: true, options: ['Yes', 'Maybe', 'No'] })]); d.sections.push({ id: 's2', title: 'What went well', description: '', showIf: { name: 'again', equals: 'Yes' }, questions: [q('textarea', 'well', 'What should we keep doing?')] }, { id: 's3', title: 'What we can fix', description: '', showIf: { name: 'again', equals: 'No' }, questions: [q('textarea', 'fix', 'What went wrong?', { required: true })] }); return { def: d, kind: 'survey' }; }],
+};
+function createNew(only) {
+  const make = async body => { const { id } = await api('POST', 'forms', body); d.close(); location.hash = '#/form/' + id; };
+  const card = (title, text, fn) => h('button.choicecard', { type: 'button', onclick: act(fn) }, h('strong', null, title), h('span', null, text));
+  const d = dialog('Create new', h('div.stack', null,
+    h('div.cards3', null, only !== 'survey' && card('Blank form', 'Start with an empty page', () => make({ def: blank() })), card('Blank survey', 'Steps that branch on the answers', () => make({ def: blank('Untitled survey'), kind: 'survey' })), !only && card('Client portal', 'A sign-in area for clients', () => { d.close(); location.hash = '#/portals/new'; }), !only && card('Invite a client', 'Send a form by private link', () => { d.close(); invite(); }), !only && card('Custom page', 'HTML, CSS and JavaScript', () => { d.close(); location.hash = '#/pages/new'; })),
+    h('h3', null, 'Start from a template'), h('div.cards3', null, Object.entries(TEMPLATES).map(([name, [text, body]]) => card(name, text, () => make(body()))))));
+}
+
+// ── Dashboard and analytics ───────────────────────────────────
+const change = (now, before, better = 1) => { if (!before) return h('small', null, now ? 'New in this period' : 'No change yet'); const p = Math.round((now - before) / before * 100); return h(`small${p * better > 0 ? '.up' : p ? '.down' : ''}`, null, p ? `${p > 0 ? 'Up' : 'Down'} ${Math.abs(p)}% on the period before` : 'Same as the period before'); };
+const stat = (label, value, note, href) => h(href ? 'a' : 'div', { href }, h('span', null, label), h('b', null, value), note);
+const minutes = m => m == null ? 'None yet' : m < 1 ? 'Under 1 min' : m < 90 ? `${Math.round(m)} min` : m < 2880 ? `${(m / 60).toFixed(1)} hours` : `${Math.round(m / 1440)} days`;
+
+async function dashboard() {
+  const d = await api('GET', 'dashboard'), n = s => d.counts[s] ?? 0;
+  const line = r => h('tr', null, h('td', null, h('a', { href: '#/submission/' + r.id }, who(r)), h('small', null, r.form)), h('td', null, tag(r.status)), h('td', null, when(r.submitted && r.status === 'submitted' ? r.submitted : r.updated)));
+  const hello = settings.me.name ? `Welcome back, ${settings.me.name.split(' ')[0]}` : 'Dashboard';
+  show(hello, null,
+    h('div.figures', null, stat('Forms', d.forms, h('small', null, 'Not archived'), '#/forms'), stat('Submissions', d.submissions, change(d.now.submitted, d.before.submitted), '#/submissions'), stat('Contacts', d.contacts, change(d.now.contacts, d.before.contacts), '#/contacts'), stat('Revenue, 30 days', d.now.revenue, h('small', null, `${d.before.revenue} the 30 days before`), '#/payments'), stat('Files stored', size(d.storage), settings.quotaMb > 0 && h('small', null, `of ${size(settings.quotaMb * 1048576)}`), '#/files')),
+    h('section.panel', null, h('h2', null, 'Quick actions'), h('div.row', null, btn('Invite a client', () => invite(), '.primary'), btn('Create a form', () => createNew('form')), h('a.btn', { href: '#/submissions' }, 'View submissions'), btn('Add a contact', () => editContact(undefined, id => { location.hash = '#/contact/' + id; })), h('a.btn', { href: '#/files' }, 'Manage files'), h('a.btn', { href: '#/pages/new' }, 'New page'))),
+    h('div.cols', null, h('div', null,
+      h('section.panel', null, h('h2', null, 'Submissions, last 30 days'), timeline(d.series, 'Submissions')),
+      h('section.panel', null, h('h2', null, 'Waiting for your review'), d.waiting.length ? table(['Client', 'Status', 'Submitted'], d.waiting.map(line)) : h('p.muted', null, 'Nothing is waiting on you.')),
+      h('section.panel', null, h('h2', null, 'Quiet for more than 7 days'), d.stale.length ? table(['Client', 'Status', 'Last activity'], d.stale.map(line)) : h('p.muted', null, 'No client has stalled.'))),
+    h('div', null, d.bookings?.length > 0 && h('section.panel', null, h('h2', null, 'Coming up'), h('ul.feed', null, d.bookings.map(b => h('li', null, h('small', null, `${bookingWhen(b.starts)}, ${BOOKED[b.status]}`), h('a', { href: '#/bookings' }, `${b.title}: ${who(b)}`))))), h('section.panel', null, h('h2', null, 'Where clients are'), h('ul.statuses', null, Object.entries(STATUS).map(([k, v]) => h('li', null, h('a', { href: '#/submissions/' + k }, v), h('b', null, n(k)))))), h('section.panel', null, h('h2', null, 'Recent activity'), feed(d.events, true)))));
+}
+async function analytics() {
+  const forms = await api('GET', 'forms'), out = h('div'), days = h('select', { onchange: () => load() }, options({ 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days', 365: 'Last 12 months' })), form = h('select', { onchange: () => load() }, h('option', { value: '' }, 'All forms'), forms.map(x => h('option', { value: x.id }, x.title)));
+  days.value = '30';
+  const load = act(async () => {
+    const a = await api('GET', `analytics?days=${days.value}&form=${form.value}`), rate = x => x.started ? Math.round(x.finished / x.started * 100) : 0;
+    out.replaceChildren(h('div.figures', null, stat('Views', a.now.views, change(a.now.views, a.before.views)), stat('Started', a.now.started, change(a.now.started, a.before.started)), stat('Submitted', a.now.submitted, change(a.now.submitted, a.before.submitted)), stat('Completion rate', a.now.started ? rate(a.now) + '%' : 'None yet', change(rate(a.now), rate(a.before))), stat('Average time to submit', minutes(a.now.minutes), change(a.now.minutes, a.before.minutes, -1)), stat('Revenue', a.now.revenue, h('small', null, `${a.before.revenue} the period before`))),
+      h('section.panel', null, h('h2', null, 'Submissions per day'), timeline(a.series, 'Submissions')),
+      h('section.panel', null, h('h2', null, 'By form'), grid([['Form', r => h('a', { href: '#/stats/' + r.id }, r.title), r => r.title], ['#Views', r => r.views, r => r.views], ['#Started', r => r.started, r => r.started], ['#Submitted', r => r.submitted, r => r.submitted]], a.forms, h('p.muted', null, 'No forms yet.'))));
+  });
+  show('Analytics', null, h('div.filters', null, h('label', null, 'Form', form), h('label', null, 'Period', days)), out);
+  await load();
+}
+
+// ── Invitations ───────────────────────────────────────────────
+async function invite(contactId) {
+  const [contacts, forms] = await Promise.all([api('GET', 'contacts'), api('GET', 'forms')]);
+  const ready = forms.filter(x => x.version && !x.archived);
+  if (!ready.length) return toast('Publish a form first.', true);
+  const contact = h('select', { name: 'contact', value: contactId ?? '', onchange: () => { fresh.hidden = !!contact.value; } }, h('option', { value: '' }, 'New contact'), contacts.filter(c => c.email.includes('@')).map(c => h('option', { value: c.id }, `${who(c)} (${c.email})`)));
+  const form = h('select', { name: 'form', onchange: act(sectionsOf) }, ready.map(x => h('option', { value: x.id }, x.title)));
+  const fresh = h('div.stack', { hidden: !!contactId }, h('div.grid2', null, f('Name', h('input', { name: 'name' })), f('Company', h('input', { name: 'company' }))), f('Email', h('input', { name: 'email', type: 'email' })));
+  const list = h('div.stack'), boxes = () => [...list.querySelectorAll('input')];
+  async function sectionsOf() {
+    const { live } = await api('GET', 'forms/' + form.value);
+    list.replaceChildren(...live.sections.map((s, i) => check(`${letter(i)}. ${s.title}`, { value: s.id, checked: true })));
+  }
+  await sectionsOf();
+  const box = h('form.stack', { id: 'invite', onsubmit: act(async () => {
+    const v = Object.fromEntries(new FormData(box));
+    const id = Number(v.contact) || (await api('POST', 'contacts', { name: v.name, email: v.email, company: v.company })).id;
+    const r = await api('POST', 'responses', { contact_id: id, form_id: Number(v.form), sections: boxes().filter(b => b.checked).map(b => b.value) });
+    const c = contacts.find(x => x.id === id) ?? v;
+    d.close(); await route(); shareLink(r, c);
+  }) }, f('Client', contact), fresh, f('Form', form),
+  h('fieldset', null, h('legend', { style: 'font-weight:600;margin-bottom:6px' }, 'Sections to send'), h('p.muted', { style: 'margin-bottom:10px' }, 'Send only what this client needs. Shorter forms get finished.'),
+    h('div.row', { style: 'margin-bottom:10px' }, btn('Select all', () => boxes().forEach(b => { b.checked = true; }), '.small'), btn('Clear all', () => boxes().forEach(b => { b.checked = false; }), '.small')), list));
+  const d = dialog('Invite a client', box, [h('button.btn.primary', { form: 'invite' }, 'Create private link')]);
+}
+const localOnly = url => /\/\/(localhost|127\.)/.test(url) && h('p', { style: 'color:var(--bad)' }, 'This link only works on this computer until the app is hosted online.');
+function shareLink({ id, token }, c) {
+  const url = publicUrl('/r/' + token), name = c.name?.split(' ')[0] || 'there';
+  const [subject, body] = settings.templates.invite.map(t => t.replaceAll('{{name}}', name).replaceAll('{{link}}', url).replaceAll('{{agency}}', settings.agency));
+  const d = dialog('Private link ready', h('div.stack', null, h('p', null, 'Anyone with this link can open the form, so send it only to the client.'), f('Link', h('input', { value: url, readonly: true, onfocus: e => e.target.select() })), localOnly(url)),
+    [btn('Copy link', () => copy(url)), settings.mailReady ? btn('Email the invitation', async () => { await api('POST', `responses/${id}/email`, { kind: 'invite' }); d.close(); toast(`Invitation sent to ${c.email}`); await route(); }, '.primary') : h('a.btn.primary', { href: `mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` }, 'Write the email')]);
+}
+
+// ── Submissions ───────────────────────────────────────────────
+async function submissions(status = '') {
+  const forms = await api('GET', 'forms'), out = h('div'), picked = new Set(), bulk = h('div.row.bulk', { hidden: true }), move = h('select', { 'aria-label': 'New status' }, h('option', { value: '' }, 'Set status to'), options(STATUS).filter(o => o.value !== 'changes'));
+  picked.changed = () => { bulk.hidden = !picked.size; bulk.firstChild.textContent = `${picked.size} selected`; };
+  bulk.append(h('strong', null), move, btn('Apply', async () => { await api('POST', 'responses/bulk', { ids: [...picked], status: move.value }); toast('Status updated'); picked.clear(); picked.changed(); await load(); }, '.small'),
+    btn('Delete', () => sure('Delete these submissions?', `${picked.size} submissions with their answers and files will be deleted for good. Any with a payment are kept.`, 'Delete for good', async () => { const r = await api('POST', 'responses/bulk', { ids: [...picked], action: 'delete' }); toast(`${r.n} deleted${r.kept ? `, ${r.kept} kept because of payments` : ''}`); picked.clear(); picked.changed(); await load(); }), '.small.danger'));
+  const el = { q: h('input', { type: 'search', placeholder: 'Name, email, company or any answer' }), status: h('select', null, h('option', { value: '' }, 'Any status'), options(STATUS)), form: h('select', null, h('option', { value: '' }, 'Any form'), forms.map(x => h('option', { value: x.id }, x.title))), paid: h('select', null, options({ '': 'Any payment', yes: 'Paid', no: 'Payment due' })), from: h('input', { type: 'date' }), to: h('input', { type: 'date' }) };
+  el.status.value = status;
+  const fold = await folders('responses', () => submissions(), picked);
+  let run = 0, timer, rows = [];
+  const paint = () => out.replaceChildren(grid([['Client', r => [h('a', { href: '#/submission/' + r.id, ...dragRow(fold, r) }, who(r)), h('small', null, r.email)], who], ['Form', r => r.form, r => r.form], ['Folder', r => r.folder, r => r.folder], ['Status', r => [tag(r.status), r.paid ? h('span.tag.live', null, 'Paid') : null], r => r.status], ['#Sections done', r => `${r.done} of ${r.total}`, r => r.done / r.total], ['Submitted', r => when(r.submitted), r => r.submitted], ['Last activity', r => when(r.updated), r => r.updated], ['', r => h('div.row', null, btn('Copy link', () => copy(publicUrl('/r/' + r.token)), '.small'), h('a.btn.small', { href: `/api/admin/responses/${r.id}/pdf` }, 'PDF'))]], fold.only(rows),
+      empty(Object.values(el).some(i => i.value) ? 'Nothing matches these filters.' : 'No submissions yet. Invite your first client to get started.'), picked));
+  fold.draw = paint;
+  const load = act(async () => {
+    const mine = ++run, found = await api('GET', 'responses?' + new URLSearchParams(Object.entries(el).map(([k, i]) => [k, i.value]).filter(x => x[1])));
+    if (mine !== run) return; // a newer search already answered
+    rows = fold.rows = found; fold.paint(); paint();
+  });
+  for (const i of Object.values(el)) i.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
+  const save = as => btn(`Export ${as === 'xlsx' ? 'Excel' : 'CSV'}`, () => { const id = el.form.value || (forms.length === 1 && forms[0].id); if (!id) throw new Error('Choose a form to export first.'); download(`/api/admin/export/responses?form=${id}&as=${as}`); });
+  show('Submissions', [save('csv'), save('xlsx'), btn('Invite a client', () => invite(), '.primary')],
+    h('div.filters', null, h('label', null, 'Search', el.q), h('label', null, 'Status', el.status), h('label', null, 'Form', el.form), h('label', null, 'Payment', el.paid), h('label', null, 'From', el.from), h('label', null, 'To', el.to)), fold.bar, bulk, out);
+  await load();
+}
+const mailRows = mails => mails.length ? h('ul.feed', null, mails.map(m => h(m.status === 'sent' ? 'li' : 'li.alert', null, h('small', null, `${{ sent: 'Sent', sending: 'Sending', retrying: 'Will be tried again', failed: 'Failed' }[m.status]}, ${when(m.created)}`), m.subject, m.recipient && ` to ${m.recipient}`, m.error && h('small', null, m.error)))) : h('p.muted', null, 'No emails yet.');
+
+async function submission(id) {
+  const r = await api('GET', 'responses/' + id), c = r.contact, again = () => submission(id);
+  const status = h('select', { value: r.status }, options(STATUS)), msg = h('textarea', { rows: 3, placeholder: 'The client sees this on their page' }), notes = h('textarea', { rows: 4, value: r.notes });
+  const mailIt = () => {
+    const to = h('input', { type: 'email', required: true, name: 'to' }), text = h('textarea', { rows: 4, name: 'text' });
+    const form = h('form.stack', { id: 'mailit', onsubmit: act(async () => { await api('POST', `responses/${id}/send`, { to: to.value, text: text.value }); d.close(); toast('Sent'); await again(); }) }, f('Send to', to), f('Message', text, 'The answers are attached as a PDF.'));
+    const d = dialog('Email these answers', form, [h('button.btn.primary', { form: 'mailit' }, 'Send')]);
+  };
+  show(who(c), [h('a.btn', { href: `/api/admin/responses/${id}/pdf` }, 'Download PDF'), btn('Email answers', mailIt), btn('Print', () => print()), btn('Invitation', () => shareLink(r, c)), h('a.btn', { href: `/r/${r.token}#edit`, target: '_blank' }, 'Edit answers'), h('a.btn', { href: '/r/' + r.token, target: '_blank' }, 'Open client view')],
+    h('div.cols', null, h('div.onlyanswered', null, h('label.check.noprint', { style: 'margin-bottom:14px' }, h('input', { type: 'checkbox', onchange: e => e.target.closest('div').classList.toggle('onlyanswered', !e.target.checked) }), 'Show unanswered questions'),
+      answers(r.def, r.data, r.files, c).map(s => h('section.panel.answers', null, h('h2', null, s.title), h('p.muted', null, `${s.rows.filter(x => x.answer).length} of ${s.rows.length} answered`),
+        h('dl', null, s.rows.map((x, i) => [x.group && x.group !== s.rows[i - 1]?.group && h('h3.groupname', null, x.group), h(x.answer ? 'div' : 'div.unanswered', null, h('dt', null, x.label), x.answer ? h('dd', null, x.q.type === 'file' ? r.files.filter(y => r.data[x.name].includes(y.id)).map(y => h('div', null, h('a', { href: fileUrl(y.id, r.token), target: '_blank', rel: 'noopener' }, y.name), ` ${size(y.size)}`)) : x.answer) : h('dd.none', null, 'No answer'))]))))),
+    h('div', null,
+      h('section.panel.stack', null, h('div.row', null, tag(r.status), h('span.muted', null, `${r.done.length} of ${r.def.sections.length} sections done`)), h('p', null, h('a', { href: '#/contact/' + c.id }, c.name || c.email), h('br'), c.email.includes('@') && h('a', { href: 'mailto:' + c.email }, c.email)), h('p.muted', null, r.submitted ? `Submitted ${when(r.submitted)}` : `Started ${when(r.created)}`, r.submitted && r.opened && `, ${minutes((new Date(r.submitted) - new Date(r.opened)) / 60000)} after opening`),
+        f('Status', status, 'Changes requested reopens the form for the client.'), f('Message to the client', msg),
+        h('div.row', null, btn('Update status', async () => { await api('PATCH', 'responses/' + id, { status: status.value, message: msg.value }); toast('Status updated'); await again(); }, '.primary'), btn('Send message only', async () => { await api('POST', `responses/${id}/message`, { text: msg.value }); toast(settings.mailReady ? 'Message posted and emailed' : 'Posted to their page. Email is not set up, so let them know.'); await again(); }))),
+      (r.due || r.def.finish.payLabel) && h('section.panel.stack', null, h('h2', null, 'Payment'), h('p', null, r.due ? `${r.due.label}: ${r.due.text}` : r.def.finish.payLabel, ' ', h(r.paid ? 'span.tag.live' : 'span.tag', null, r.paid ? 'Paid' : 'Not paid')), r.payments.map(p => h('p.muted', null, `${p.text}, ${p.label}, ${p.status}, ${when(p.updated)}`)),
+        h('div', null, btn(r.paid ? 'Mark as not paid' : 'Mark as paid', () => sure(r.paid ? 'Mark as not paid?' : 'Mark as paid?', r.paid ? 'The client will see the amount as due again.' : 'Do this only when the money has arrived. The client gets a receipt if email is set up.', r.paid ? 'Mark as not paid' : 'Mark as paid', async () => { await api('PATCH', 'responses/' + id, { paid: !r.paid }); toast('Payment updated'); await again(); })))),
+      h('section.panel.stack', null, h('h2', null, 'Private notes'), h('label', null, h('span.vh', null, 'Private notes'), notes), h('div', null, btn('Save notes', async () => { await api('PATCH', 'responses/' + id, { notes: notes.value }); toast('Notes saved'); }))),
+      h('section.panel', null, h('h2', null, 'Activity'), feed(r.events)), h('section.panel', null, h('h2', null, 'Emails'), mailRows(r.mails)),
+      h('section.panel.stack', null, h('h2', null, 'More'), settings.mailReady && ['invited', 'draft', 'changes'].includes(r.status) && btn('Email the client a reminder', async () => { await api('POST', `responses/${id}/email`, { kind: 'reminder' }); toast('Reminder sent'); await again(); }),
+        btn('Replace the private link', () => sure('Replace the private link?', 'The current link stops working at once. You will need to send the client the new one.', 'Replace link', async () => { const { token } = await api('POST', `responses/${id}/rotate`); await again(); shareLink({ id, token }, c); })),
+        btn('Delete this submission', () => sure('Delete this submission?', `All answers and files from ${who(c)} for this form will be deleted for good.`, 'Delete for good', async () => { await api('DELETE', 'responses/' + id); location.hash = '#/submissions'; }), '.danger')))));
+}
+
+// ── Contacts ──────────────────────────────────────────────────
+function editContact(c = { tags: [], fields: {} }, done) {
+  const rows = h('div.stack'), row = (k = '', v = '') => rows.append(h('div.grid2.extra', null, h('input', { value: k, placeholder: 'Field name', 'aria-label': 'Field name' }), h('input', { value: v, placeholder: 'Value', 'aria-label': 'Value' })));
+  Object.entries(c.fields).forEach(([k, v]) => row(k, v));
+  const input = (name, label, type) => f(label, h('input', { name, type, value: c[name] ?? '', required: name === 'email' }));
+  const form = h('form.stack', { id: 'contact', onsubmit: act(async () => {
+    const v = Object.fromEntries(new FormData(form));
+    const body = { ...v, tags: v.tags.split(','), fields: Object.fromEntries([...rows.querySelectorAll('.extra')].map(x => [...x.querySelectorAll('input')].map(i => i.value.trim())).filter(x => x[0])) };
+    const { id } = await api(c.id ? 'PUT' : 'POST', 'contacts' + (c.id ? '/' + c.id : ''), body);
+    d.close(); toast('Contact saved'); await done(c.id ?? id);
+  }) }, h('div.grid2', null, input('name', 'Name'), input('company', 'Company'), input('email', 'Email', 'email'), input('phone', 'Phone', 'tel')), f('Tags', h('input', { name: 'tags', value: c.tags.join(', ') }), 'Separate with commas'), h('strong', null, 'Custom fields'), rows, h('div', null, btn('Add a field', () => row(), '.small')));
+  const d = dialog(c.id ? 'Edit contact' : 'Add contact', form, [h('button.btn.primary', { form: 'contact' }, 'Save contact')]);
+}
+let cards = true;
+const layoutButton = redraw => { const b = h('button.btn', { type: 'button', onclick: () => { cards = !cards; b.textContent = cards ? 'Show as list' : 'Show as grid'; redraw(); } }, cards ? 'Show as list' : 'Show as grid'); return b; };
+async function contacts() {
+  const all = await api('GET', 'contacts'), out = h('div'), tags = [...new Set(all.flatMap(c => c.tags))].sort(), fold = await folders('contacts', contacts);
+  fold.rows = all; fold.draw = () => draw();
+  const q = h('input', { type: 'search', placeholder: 'Name, email, company, phone or custom field', oninput: () => draw() }), t = h('select', { onchange: () => draw() }, h('option', { value: '' }, 'Any tag'), tags.map(x => h('option', null, x)));
+  function draw() {
+    const rows = fold.only(all).filter(c => (!t.value || c.tags.includes(t.value)) && JSON.stringify([c.name, c.email, c.company, c.phone, Object.values(c.fields)]).toLowerCase().includes(q.value.toLowerCase())), none = empty(all.length ? 'No contact matches.' : 'No contacts yet. Add one, or import a CSV file.');
+    out.replaceChildren(cards && rows.length ? cardList('div.people', rows, c => h('a', { href: '#/contact/' + c.id, ...dragRow(fold, c) }, fold.tick(c), h('span.avatar', null, (c.name || c.email).split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase()), h('div', null, h('strong', null, c.name || c.email), h('small', null, [c.company, c.email].filter(Boolean).join(', ')), h('div.row', null, c.tags.map(x => h('span.tag', null, x)), h('small', null, `${c.onboardings} ${c.onboardings === 1 ? 'form' : 'forms'}`)))))
+      : grid([['Contact', c => [h('a', { href: '#/contact/' + c.id }, c.name || c.email), h('small', null, c.email)], c => c.name || c.email], ['Company', c => c.company, c => c.company], ['Phone', c => c.phone], ['Tags', c => h('div.row', null, c.tags.map(x => h('span.tag', null, x)))], ['Folder', c => c.folder, c => c.folder], ['#Forms', c => c.onboardings, c => c.onboardings], ['Added', c => when(c.created), c => c.created]], rows, none, fold.picked));
+  }
+  show('CRM / Contacts', [layoutButton(draw), btn('Import CSV', () => pickFile('.csv,text/csv', async ([file]) => { const r = await api('POST', 'import/contacts', { csv: await file.text() }); toast(`${r.added} added, ${r.existing} already there, ${r.invalid} without a valid email`); await contacts(); })), exportBtns('contacts'), btn('Add contact', () => editContact(undefined, id => { location.hash = '#/contact/' + id; }), '.primary')],
+    h('div.filters', null, h('label', null, 'Search', q), h('label', null, 'Tag', t)), fold.bar, out);
+  fold.paint(); draw();
+}
+async function contact(id) {
+  const c = await api('GET', 'contacts/' + id), real = c.email.includes('@');
+  const loginLink = async () => { const url = publicUrl((await api('POST', `contacts/${id}/login`)).path); dialog('Sign-in link', h('div.stack', null, h('p', null, `Send this only to ${c.email}. It lets them choose a password for the client portal, works once and lasts 3 days.`), f('Link', h('input', { value: url, readonly: true, onfocus: e => e.target.select() })), localOnly(url)), [btn('Copy link', () => copy(url), '.primary')]); };
+  show(c.name || c.email, [btn('Delete', () => sure('Delete this contact?', `${c.email} will be deleted for good.`, 'Delete for good', async () => { await api('DELETE', 'contacts/' + id); location.hash = '#/contacts'; }), '.danger'), real && btn('Portal sign-in link', loginLink), real && btn('Edit', () => editContact(c, () => contact(id))), real && btn('Invite', () => invite(c.id), '.primary')],
+    h('div.cols', null, h('div', null, h('section.panel', null, h('h2', null, 'Forms'), c.responses.length ? table(['Form', 'Status', 'Last activity'], c.responses.map(r => h('tr', null, h('td', null, h('a', { href: '#/submission/' + r.id }, r.form)), h('td', null, tag(r.status)), h('td', null, when(r.updated))))) : h('p.muted', null, 'Not invited to anything yet.')), h('section.panel', null, h('h2', null, 'Activity'), feed(c.events))),
+      h('div', null, h('section.panel.answers', null, h('h2', null, 'Details'), h('dl', null, [['Email', c.email], ['Company', c.company], ['Phone', c.phone], ['Tags', c.tags.join(', ')], ['Client portal', c.login ? `Has a password${c.last_login ? `, last signed in ${when(c.last_login)}` : ''}` : 'No password yet'], ...Object.entries(c.fields)].filter(x => x[1]).map(([k, v]) => [h('dt', null, k), h('dd', null, v)]))), h('section.panel', null, h('h2', null, 'Emails sent'), mailRows(c.mails)))));
+}
+
+// ── Forms ─────────────────────────────────────────────────────
+async function forms(_, kind) {
+  const everything = await api('GET', 'forms'), all = kind ? everything.filter(x => x.kind === kind) : everything, out = h('div'), noun = kind ?? 'form', fold = await folders('forms', () => forms(_, kind));
+  fold.rows = all; fold.draw = () => draw();
+  const q = h('input', { type: 'search', placeholder: 'Form name' }), state = h('select', null, options({ '': 'Not archived', live: 'Published', draft: 'Draft', archived: 'Archived' })), sort = h('select', null, options({ updated: 'Last edited', title: 'Name', submitted: 'Most submissions' }));
+  const again = () => forms(_, kind), patch = (x, body) => async () => { await api('PUT', 'forms/' + x.id, body); await again(); };
+  const label = x => x.archived ? h('span.tag', null, 'Archived') : !x.version ? h('span.tag', null, 'Draft') : x.opens && new Date(x.opens) > new Date() ? h('span.tag.review', null, 'Scheduled') : x.closes && new Date(x.closes) < new Date() ? h('span.tag', null, 'Closed') : h('span.tag.live', null, 'Published');
+  const tools = x => h('div.row', null, h('a.btn.small', { href: '#/form/' + x.id }, 'Edit'), h('a.btn.small', { href: '#/stats/' + x.id }, 'Results'), x.version > 0 && !x.archived && btn('Share', () => shareForm(x, again), '.small'), btn('Duplicate', async () => { await api('POST', 'forms', { copy: x.id }); await again(); }, '.small'), btn(x.archived ? 'Restore' : 'Archive', patch(x, { archived: !x.archived }), '.small'),
+    !x.started && btn('Delete', () => sure('Delete this form?', `"${x.title}" will be deleted for good.`, 'Delete for good', async () => { await api('DELETE', 'forms/' + x.id); await again(); }), '.small.danger'));
+  function draw() {
+    const rows = fold.only(all).filter(x => x.title.toLowerCase().includes(q.value.toLowerCase()) && (state.value === 'archived' ? x.archived : !x.archived && (!state.value || (state.value === 'live') === x.version > 0))).sort((a, b) => sort.value === 'title' ? a.title.localeCompare(b.title) : sort.value === 'submitted' ? b.submitted - a.submitted : b.updated.localeCompare(a.updated));
+    out.replaceChildren(cards ? h('div.formcards', null, rows.map(x => h('article', { style: `--accent:${/^#[0-9a-f]{6}$/i.test(x.colour) ? x.colour : '#dc2626'}`, ...dragRow(fold, x) }, h('div.row', null, fold.tick(x), label(x), x.kind === 'survey' && h('span.tag', null, 'Survey'), x.folder && h('span.tag', null, x.folder)), h('h2', null, h('a', { href: '#/form/' + x.id }, x.title)), h('p.muted', null, `/f/${x.slug}`), h('p', null, `${x.submitted} submitted, ${x.started} started, ${x.views} views`), h('small.muted', null, `${x.sections} sections, edited ${when(x.updated)}`), tools(x))), h('button.add', { type: 'button', onclick: () => createNew(noun) }, `Create a new ${noun}`))
+      : grid([['Form', x => [h('a', { href: '#/form/' + x.id }, x.title), h('small', null, `${x.sections} sections, edited ${when(x.updated)}`)], x => x.title], ['Status', label], ['Folder', x => x.folder, x => x.folder], ['#Views', x => x.views, x => x.views], ['#Started', x => x.started, x => x.started], ['#Submitted', x => x.submitted, x => x.submitted], ['', tools]], rows, empty(all.length ? 'No form matches.' : `No ${noun}s yet.`, btn(`New ${noun}`, () => createNew(noun), '.primary')), fold.picked));
+  }
+  for (const i of [q, state, sort]) i.addEventListener('input', draw);
+  show(kind ? 'Survey Builder' : 'My Forms', [layoutButton(draw), btn('From a spreadsheet', () => sheetImport(null, async sections => { location.hash = '#/form/' + (await api('POST', 'forms', { def: { ...blank(sections[0]?.title ? 'Imported form' : 'Untitled form'), sections }, kind })).id; })), btn('Import', () => pickFile('.json,application/json', async ([file]) => { let def; try { def = JSON.parse(await file.text()); } catch { throw new Error('That file is not a form export.'); } location.hash = '#/form/' + (await api('POST', 'forms', { def, kind })).id; })), btn(`New ${noun}`, () => createNew(noun), '.primary')],
+    kind && h('p.muted', { style: 'margin:-10px 0 20px' }, 'Steps that branch: show a section only when an earlier answer matches. Answers can be anonymous.'), h('div.filters', null, h('label', null, 'Search', q), h('label', null, 'Status', state), h('label', null, 'Sort by', sort)), fold.bar, out);
+  fold.paint(); draw();
+}
+/** Upload questions from Excel, CSV or Google Sheets: one row per question. done(sections) adds them. */
+export function sheetImport(formId, done) {
+  const d = dialog('Questions from a spreadsheet', h('div.stack', null,
+    h('p', null, 'One row per question. Rows with the same Section become one section; the Group column puts questions under a heading inside it. Types, options, required, help text and show-when rules come from their own columns.'),
+    h('ol.numbered', null, ['Download the template and fill it in, in Excel or Google Sheets.', 'In Google Sheets: File, Download, Microsoft Excel (.xlsx) or CSV.', 'Upload it here. Any row with a problem is listed with its row number.'].map(x => h('li', null, x))),
+    h('div.row', null, btn('Template (Excel)', () => download('/api/admin/forms/sheet-template')), btn('Template (CSV)', () => download('/api/admin/forms/sheet-template?as=csv')))),
+  [btn('Upload the sheet', () => pickFile('.xlsx,.csv,text/csv', async ([file]) => {
+    const { sections, errors } = await api('POST', 'forms/sheet' + (formId ? '?form=' + formId : ''), null, file), n = sections.reduce((a, s) => a + s.questions.filter(q => q.type !== 'group').length, 0);
+    const add = async () => { await done(sections); d.close(); toast(`${n} questions in ${sections.length} sections added`); };
+    if (!errors.length) return add();
+    d.querySelector('.body').replaceChildren(h('p', null, `${n} questions in ${sections.length} sections were read. Check these first:`), h('ul.issues', null, errors.slice(0, 60).map(x => h('li', null, x))), errors.length > 60 && h('p.muted', null, `And ${errors.length - 60} more.`));
+    d.querySelector('footer').replaceChildren(btn('Fix the sheet and upload again', () => { d.close(); sheetImport(formId, done); }), n > 0 && btn('Add them anyway', add, '.primary'));
+  }), '.primary')]);
+}
+const localTime = iso => { if (!iso) return ''; const d = new Date(iso); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+export function shareForm(x, done) {
+  const url = publicUrl('/f/' + x.slug), slug = h('input', { value: x.slug }), opens = h('input', { type: 'datetime-local', value: localTime(x.opens) }), closes = h('input', { type: 'datetime-local', value: localTime(x.closes) });
+  const code = `<iframe src="${url}" title="${x.title.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}" style="width:100%;height:900px;border:0"></iframe>`, iso = i => i.value ? new Date(i.value).toISOString() : '';
+  const d = dialog('Share and schedule', h('div.stack', null, f('Public link', h('input', { value: url, readonly: true, onfocus: e => e.target.select() }), 'Anyone with this link can start. For a named client, use Invite instead.'), localOnly(url), f('Embed code for your website', h('textarea.code', { rows: 3, readonly: true, value: code, onfocus: e => e.target.select() })),
+    check('Let anyone start from the public link', { id: 'pub', checked: !!x.is_public }), check('Anonymous: do not ask for a name or email', { id: 'anon', checked: !!x.anonymous }), h('div.grid2', null, f('Opens', opens, 'Empty means now'), f('Closes', closes, 'Empty means never'), f('Link name', slug))),
+  [btn('Copy link', () => copy(url)), btn('Save', async () => { await api('PUT', 'forms/' + x.id, { slug: slug.value, opens: iso(opens), closes: iso(closes), is_public: d.querySelector('#pub').checked, anonymous: d.querySelector('#anon').checked }); d.close(); toast('Saved'); await done?.(); }, '.primary')]);
+}
+async function stats(id) {
+  const [s, form] = await Promise.all([api('GET', `forms/${id}/stats`), api('GET', 'forms/' + id)]), pct = s.started ? Math.round(s.submitted / s.started * 100) + '%' : 'None yet';
+  show(`Results: ${form.draft.title}`, [exportBtns('responses?form=' + id), h('a.btn', { href: '#/form/' + id }, 'Edit form')],
+    h('div.figures', null, [[s.views, 'Public link views'], [s.started, 'Started or invited'], [s.submitted, 'Submitted'], [pct, 'Completion rate']].map(([v, l]) => stat(l, v))),
+    h('section.panel', null, h('h2', null, 'Where unfinished clients stopped'), bars([{ label: 'Not opened yet', n: s.notStarted }, ...s.sections.map((x, i) => ({ label: `${letter(i)}. ${x.title}`, n: x.stuck }))])),
+    h('section.panel', null, h('h2', null, 'Answers'), s.questions.length ? h('div.results', null, s.questions.map(x => h('div', null, h('h3', null, x.label), h('p.muted', null, `${x.answered} answered${x.average == null ? '' : `, average ${x.average.toFixed(1)}`}`), bars(x.options, x.answered)))) : h('p.muted', null, 'Choice and rating questions are counted here once someone submits.')));
+}
+
+// ── Files ─────────────────────────────────────────────────────
+const KINDS = { Images: /\.(png|jpe?g|gif|webp|svg)$/i, Videos: /\.(mp4|webm|mov)$/i, Audio: /\.(mp3|wav|m4a)$/i };
+const kindOf = n => Object.keys(KINDS).find(k => KINDS[k].test(n)) ?? 'Documents';
+async function files() {
+  const all = await api('GET', 'files'), out = h('div'), fold = await folders('files', files), dirs = await api('GET', 'folders/files'), used = all.reduce((a, x) => a + x.size, 0), quota = settings.quotaMb * 1048576;
+  const q = h('input', { type: 'search', placeholder: 'File or client name' }), kind = h('select', null, ['All types', ...Object.keys(KINDS), 'Documents'].map(x => h('option', null, x))), folder = h('select', null, options({ '': 'Files', '/trash': 'Trash' })), sort = h('select', null, options({ created: 'Newest', name: 'Name', size: 'Largest' }));
+  const open = x => {
+    const name = h('input', { value: x.name }), dir = h('select', { value: x.folder }, h('option', { value: '' }, 'No folder'), dirs.map(y => h('option', null, y))), src = fileUrl(x.id, x.response_id && x.token), k = kindOf(x.name);
+    const save = async body => { await api('PATCH', 'files/' + x.id, body); d.close(); await files(); };
+    const d = dialog(x.name, h('div.stack', null, k === 'Images' ? h('img', { src, alt: '', style: 'max-width:100%;max-height:340px;justify-self:center' }) : k === 'Videos' ? h('video', { src, controls: true, style: 'width:100%' }) : k === 'Audio' ? h('audio', { src, controls: true, style: 'width:100%' }) : /\.pdf$/i.test(x.name) ? h('iframe.preview', { src, title: x.name }) : null,
+      h('p.muted', null, `${size(x.size)}, added ${when(x.created)}${x.response_id ? `, from ${x.company || x.client}. Private to you and this client.` : '. Anyone with its link can view it.'}`), h('div.grid2', null, f('Name', name), f('Folder', dir))),
+    x.trashed ? [btn('Delete for good', () => sure('Delete this file?', `${x.name} will be deleted for good.`, 'Delete for good', async () => { await api('DELETE', 'files/' + x.id); d.close(); await files(); }), '.danger'), btn('Restore', () => save({ trashed: false }), '.primary')]
+      : [btn('Move to trash', () => save({ trashed: true }), '.danger'), h('a.btn', { href: src, download: x.name }, 'Download'), !x.response_id && btn('Copy link', () => copy(publicUrl(src))), btn('Save', () => save({ name: name.value, folder: dir.value }), '.primary')].filter(Boolean));
+  };
+  function draw() {
+    const trash = folder.value === '/trash', rows = (trash ? all : fold.only(all)).filter(x => !!x.trashed === trash && (kind.value === 'All types' || kindOf(x.name) === kind.value) && `${x.name} ${x.client ?? ''} ${x.company ?? ''}`.toLowerCase().includes(q.value.toLowerCase())).sort((a, b) => sort.value === 'size' ? b.size - a.size : sort.value === 'name' ? a.name.localeCompare(b.name) : b.created.localeCompare(a.created));
+    const none = empty(trash ? 'Trash is empty.' : all.length ? 'No file matches.' : 'No files yet. Client uploads appear here too.');
+    out.replaceChildren(cards && rows.length ? cardList('div.filegrid', rows, x => h('button', { type: 'button', onclick: () => open(x), ...dragRow(fold, x) }, fold.tick(x), h('div.thumb', null, kindOf(x.name) === 'Images' ? h('img', { src: fileUrl(x.id, x.response_id && x.token), alt: '', loading: 'lazy' }) : x.name.split('.').pop().slice(0, 5).toUpperCase()), h('span', null, x.name, h('small', null, `${x.company || x.client || 'Library'}, ${size(x.size)}`))))
+      : grid([['Name', x => h('button.clear', { type: 'button', onclick: () => open(x) }, x.name), x => x.name], ['From', x => x.company || x.client || 'Library'], ['Folder', x => x.folder], ['#Size', x => size(x.size), x => x.size], ['Added', x => when(x.created), x => x.created]], rows, none, fold.picked));
+  }
+  fold.rows = all.filter(x => !x.trashed); fold.draw = draw;
+  for (const i of [q, kind, folder, sort]) i.addEventListener('input', draw);
+  const send = act(async list => { const into = openFolder.files && openFolder.files !== '/none' ? openFolder.files : ''; for (const x of list) { const { id } = await api('POST', 'files', null, x); if (into) await api('PATCH', 'files/' + id, { folder: into }); } toast(`${list.length} uploaded`); await files(); });
+  show('File Manager', [layoutButton(draw), btn('Upload', () => pickFile('', send, true), '.primary')],
+    h('div.storage', null, h('span', null, quota > 0 ? `${size(used)} of ${size(quota)} used` : `${size(used)} used`), quota > 0 && h('progress', { value: used, max: quota, 'aria-label': 'Storage used' })),
+    h('div.filters', null, h('label', null, 'Search', q), h('label', null, 'Type', kind), h('label', null, 'Show', folder), h('label', null, 'Sort by', sort)), fold.bar, h('div', { ondragover: e => e.preventDefault(), ondrop: e => { e.preventDefault(); if (e.dataTransfer.files.length) send([...e.dataTransfer.files]); } }, out, h('p.muted', { style: 'margin-top:14px' }, 'You can also drop files here. Drag a file onto a folder to move it.')));
+  fold.paint(); draw();
+}
+
+// ── Bookings ──────────────────────────────────────────────────
+const BOOKED = { requested: 'Requested', confirmed: 'Confirmed', declined: 'Declined', done: 'Done' }, BOOKTAG = { requested: 'submitted', confirmed: 'live', declined: 'changes', done: '' };
+/** Booking times are your own wall-clock time, so they are shown as written, never shifted by time zone. */
+const bookingWhen = s => new Date(s + 'Z').toLocaleString(undefined, { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+let month = new Date().toISOString().slice(0, 7), asCalendar = true;
+async function bookings() {
+  const [{ bookings: all }, people] = await Promise.all([api('GET', 'bookings'), api('GET', 'contacts')]), fold = await folders('bookings', bookings), out = h('div');
+  const editBooking = (b = { contact_id: '', title: '', starts: new Date().toISOString().slice(0, 10) + 'T10:00', minutes: 60, status: 'confirmed', notes: '' }) => {
+    const v = { ...b }, input = (k, label, x) => f(label, h('input', { value: v[k] ?? '', oninput: e => { v[k] = e.target.value; }, ...x }));
+    const tell = check('Email the client about this', { checked: !b.id || b.status !== v.status });
+    const d = dialog(b.id ? 'Booking' : 'New booking', h('div.stack', null,
+      b.id ? h('p', null, h('strong', null, who(b)), ' ', h('small.muted', null, b.email)) : f('Client', h('select', { required: true, value: v.contact_id, onchange: e => { v.contact_id = Number(e.target.value); } }, h('option', { value: '' }, 'Choose a contact'), people.filter(c => c.email.includes('@')).map(c => h('option', { value: c.id }, `${c.name || c.email}${c.company ? ', ' + c.company : ''}`)))),
+      input('title', 'What it is', { placeholder: 'Kick-off call' }), h('div.grid2', null, f('Date and time', h('input', { type: 'datetime-local', value: v.starts, required: true, onchange: e => { v.starts = e.target.value; } })), input('minutes', 'Length in minutes', { type: 'number', min: 5 })),
+      f('Status', h('select', { value: v.status, onchange: e => { v.status = e.target.value; } }, options(BOOKED)), 'Confirm or decline to tell the client.'), f('Notes', h('textarea', { rows: 3, value: v.notes, oninput: e => { v.notes = e.target.value; } })), b.id && tell,
+      b.response_id && h('a', { href: '#/submission/' + b.response_id }, 'Open the form it came from')),
+    [b.id && btn('Delete', () => sure('Delete this booking?', 'It will be deleted for good. The client is not told.', 'Delete for good', async () => { await api('DELETE', 'bookings/' + b.id); d.close(); await bookings(); }), '.danger'),
+      btn('Save', async () => { const r = await api(b.id ? 'PUT' : 'POST', 'bookings' + (b.id ? '/' + b.id : ''), { ...v, minutes: Number(v.minutes), tell: tell.querySelector('input').checked }); d.close(); toast(r.clashes?.length ? `Saved. It overlaps with ${r.clashes.map(x => x.title).join(', ')}.` : 'Booking saved', r.clashes?.length > 0); await bookings(); }, '.primary')].filter(Boolean));
+  };
+  const chipOf = b => h('button.booking', { type: 'button', class: 'booking ' + b.status, onclick: () => editBooking(b), ...dragRow(fold, b) }, h('b', null, b.starts.slice(11, 16)), ' ', who(b));
+  function draw() {
+    const rows = fold.only(all);
+    if (!asCalendar) return out.replaceChildren(grid([['Client', b => h('button.clear', { type: 'button', onclick: () => editBooking(b) }, who(b)), who], ['Booking', b => b.title, b => b.title], ['When', b => bookingWhen(b.starts), b => b.starts], ['#Minutes', b => b.minutes, b => b.minutes], ['Status', b => h(`span.tag.${BOOKTAG[b.status]}`, null, BOOKED[b.status]), b => b.status], ['Folder', b => b.folder, b => b.folder]], rows, empty('No bookings yet. Add one, or set a date question under Finish in a form.'), fold.picked));
+    const first = new Date(month + '-01T00:00Z'), pad = (first.getUTCDay() + 6) % 7, days = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate(), today = new Date().toISOString().slice(0, 10);
+    const shift = n => { const d = new Date(first); d.setUTCMonth(d.getUTCMonth() + n); month = d.toISOString().slice(0, 7); draw(); };
+    out.replaceChildren(h('div.row', { style: 'margin-bottom:10px' }, btn('Previous', () => shift(-1), '.small'), h('h2', { style: 'margin:0' }, first.toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })), btn('Next', () => shift(1), '.small'), btn('Today', () => { month = today.slice(0, 7); draw(); }, '.small.quiet')),
+      h('div.cal', null, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => h('b.dow', null, x)), Array.from({ length: pad }, () => h('div.day.off')),
+        Array.from({ length: days }, (_, i) => { const day = `${month}-${String(i + 1).padStart(2, '0')}`; return h(day === today ? 'div.day.today' : 'div.day', null, h('span.num', null, i + 1), rows.filter(b => b.starts.startsWith(day)).sort((a, b) => a.starts.localeCompare(b.starts)).map(chipOf)); })));
+  }
+  fold.rows = all; fold.draw = draw;
+  const waiting = all.filter(b => b.status === 'requested').length;
+  show('Bookings', [h('button.btn', { type: 'button', onclick: e => { asCalendar = !asCalendar; e.target.textContent = asCalendar ? 'Show as list' : 'Show as calendar'; draw(); } }, asCalendar ? 'Show as list' : 'Show as calendar'), btn('New booking', () => editBooking(), '.primary')],
+    waiting > 0 && h('p.notice', null, `${waiting} ${waiting === 1 ? 'request waits' : 'requests wait'} for you to confirm or decline.`), fold.bar, out);
+  fold.paint(); draw();
+}
+
+// ── Router ────────────────────────────────────────────────────
+const lastForm = async () => { const [latest] = (await api('GET', 'forms')).filter(x => x.kind === 'form' && !x.archived); if (latest) location.replace('#/form/' + latest.id); else { await forms(); createNew('form'); } };
+const VIEWS = { '': dashboard, submissions, submission, contacts, contact, bookings, sync, forms: () => forms(), surveys: () => forms('', 'survey'), builder: lastForm, stats, files, analytics, payments,
+  portals, headers, footers, widgets, pages, scripts, email: emailSettings, integrations, workflows, team, profile, settings: general, form: id => builder(app, id), logo: () => logoEditor(show) };
+export async function route() {
+  const [page, id] = location.hash.slice(2).split('/');
+  try { await (VIEWS[page] ?? dashboard)(id); }
+  catch (e) { if (e.status !== 401) show('Something went wrong', btn('Try again', route), h('p', null, e.message)); }
+}
+async function boot() {
+  app.replaceChildren(h('p.loading', { role: 'status' }, 'Loading'));
+  try { await refresh(); } catch (e) { if (e.status === 401) return; app.replaceChildren(h('p.loading', null, 'The app did not answer. Check it is running, then reload.')); return; }
+  await route();
+}
+addEventListener('hashchange', () => { document.querySelectorAll('dialog').forEach(d => d.close()); route(); });
+addEventListener('click', e => document.querySelectorAll('details.user[open]').forEach(d => { if (!d.contains(e.target) || e.target.closest('a')) d.open = false; }));
+boot();
