@@ -94,7 +94,7 @@ const WORDS = {
   'Finish this lesson first.': ['Termina primero esta lección.', 'Terminez d’abord cette leçon.'], 'Locked': ['Bloqueada', 'Verrouillée'],
   'Your own time, {zone}.': ['Tu hora local, {zone}.', 'Votre heure locale, {zone}.'],
   'This page is for clients. Sign in to see it.': ['Esta página es para clientes. Inicia sesión para verla.', 'Cette page est réservée aux clients. Connectez-vous pour la voir.'],
-  'You are here': ['Estás aquí', 'Vous êtes ici'], 'Library': ['Biblioteca', 'Bibliothèque'], 'Form': ['Formulario', 'Formulaire'], 'Details': ['Detalles', 'Détails'], 'Type': ['Tipo', 'Type'], 'All types': ['Todos los tipos', 'Tous les types'], 'All topics': ['Todos los temas', 'Tous les thèmes'], 'Not started': ['Sin empezar', 'Pas commencé'],
+  'You are here': ['Estás aquí', 'Vous êtes ici'], 'Library': ['Biblioteca', 'Bibliothèque'], 'Details': ['Detalles', 'Détails'], 'Type': ['Tipo', 'Type'], 'All types': ['Todos los tipos', 'Tous les types'], 'All topics': ['Todos los temas', 'Tous les thèmes'], 'Not started': ['Sin empezar', 'Pas commencé'],
   '1 item': ['1 elemento', '1 élément'], '{n} items': ['{n} elementos', '{n} éléments'], '{n} required': ['{n} obligatorias', '{n} obligatoires'], 'Last opened {when}': ['Abierto por última vez: {when}', 'Dernière ouverture : {when}'], 'Nothing here yet.': ['Aún no hay nada aquí.', 'Rien ici pour le moment.'], 'Takes about {time}.': ['Lleva unos {time}.', 'Prend environ {time}.'],
   'Welcome, {name}': ['Hola, {name}', 'Bonjour, {name}'],
 };
