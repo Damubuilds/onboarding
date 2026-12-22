@@ -166,14 +166,19 @@ const PARENT = { submission: 'submissions', contact: 'contacts', stats: 'forms' 
 const remembered = k => { try { return localStorage.getItem(k); } catch { return null; } };
 
 function signIn(problem = '') {
-  const pw = h('input', { type: 'password', id: 'pw', autocomplete: 'current-password', required: true }), email = h('input', { id: 'email', autocomplete: 'username' }), err = h('p.err', { role: 'alert' }, problem);
-  const mailMe = (label, reset) => h('button.btn.quiet', { type: 'button', onclick: act(async () => { if (!email.value.includes('@')) { email.focus(); throw new Error('Type your email first.'); } await call('POST', '/api/login/link', { email: email.value, reset }); toast(`If that email has an account, a ${reset ? 'reset' : 'sign-in'} link is on its way.`); }) }, label);
+  const pw = h('input', { type: 'password', id: 'pw', autocomplete: 'current-password', required: true }), email = h('input', { id: 'email', autocomplete: 'username' }), err = h('p.err', { role: 'alert' }, problem), sent = h('p.muted', { role: 'status' });
+  const mailMe = (label, reset) => h('button.btn.quiet', { type: 'button', onclick: async e => {
+    const b = e.currentTarget; err.textContent = sent.textContent = '';
+    if (!email.value.includes('@')) { err.textContent = `Type your email above, then press "${label}" again.`; return email.focus(); }
+    b.disabled = true;
+    try { await call('POST', '/api/login/link', { email: email.value, reset }); sent.textContent = `If ${email.value} has an account, a ${reset ? 'link to choose a new password' : 'sign-in link'} is on its way. It works for one hour. Check spam too.`; } catch (x) { err.textContent = x.message; } finally { b.disabled = false; }
+  } }, label);
   document.querySelectorAll('dialog').forEach(d => d.close());
   app.replaceChildren(h('form.login', { onsubmit: async e => {
     e.preventDefault();
     try { await call('POST', '/api/login', { email: email.value, password: pw.value }); await boot(); } catch (x) { err.textContent = x.message; pw.select(); }
   } }, h('h1', null, 'Admin sign in'), h('div.q', null, h('label', { for: 'email' }, 'Email or user name'), email), h('div.q', null, h('label', { for: 'pw' }, 'Password'), pw, check('Show password', { onchange: e => { pw.type = e.target.checked ? 'text' : 'password'; } }), err), h('button.btn.primary', null, 'Sign in'),
-    mailMe('Forgot your password?', true), mailMe('Email me a sign-in link', false), h('p.muted', null, 'Are you a client? ', h('a', { href: page('portal') }, 'Go to the client portal'))));
+    sent, mailMe('Forgot your password?', true), mailMe('Email me a sign-in link', false), h('p.muted', null, 'Are you a client? ', h('a', { href: page('portal') }, 'Go to the client portal'))));
   email.focus();
 }
 /** From a reset email. The link is only used up when a password is saved, so opening it twice does no harm. */
@@ -581,6 +586,6 @@ async function boot() {
   try { await refresh(); } catch (e) { if (e.status === 401) return; app.replaceChildren(h('div.loading', null, h('p', null, e.message), h('p', null, btn('Try again', boot, '.primary')))); return; }
   await route();
 }
-addEventListener('hashchange', () => { document.querySelectorAll('dialog').forEach(d => d.close()); if (settings.me) route(); else boot(); });
+addEventListener('hashchange', () => { document.querySelectorAll('dialog').forEach(d => d.close()); if (settings.me && !/^#(reset|signin)=/.test(location.hash)) route(); else boot(); });
 addEventListener('click', e => document.querySelectorAll('details.user[open]').forEach(d => { if (!d.contains(e.target) || e.target.closest('a')) d.open = false; }));
 boot();

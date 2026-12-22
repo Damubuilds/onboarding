@@ -35,7 +35,7 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(-
 .q .req { font-weight: 500; font-size: 13px; color: var(--bad); }
 .q .help { margin: -4px 0 9px; color: var(--muted); font-size: 14px; }
 .q .err { color: var(--bad); font-size: 14px; font-weight: 500; }
-.q .err:not(:empty) { margin-top: 7px; }
+.q .err:not(:empty) { margin-top: 7px; } form.q > .notetext { margin-bottom: 20px; }
 .q.invalid :is(input, select, textarea), .q.invalid .choice { border-color: var(--bad); }
 .choices { display: grid; gap: 8px; }
 .choice { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 9px 14px; border: 1px solid var(--edge); border-radius: 8px; background: var(--card); cursor: pointer; }

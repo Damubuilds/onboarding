@@ -41,6 +41,6 @@ main { padding: 44px 28px 90px; }
 }
 @media (max-width: 620px) {
   .card { padding: 24px 18px; } .top { flex-wrap: wrap; } .progress { order: 9; flex: 1 0 100%; max-width: none; } .top .copy { display: none; } .phonecopy { display: block; } .top .grow { flex: 1; }
-  .side.open { inset: 112px 0 0; } .go .btn { flex: 1; min-width: 0; } .go .primary { flex: 2; }
+  .side.open { inset: 112px 0 0; } .go .btn { flex: 1; min-width: 0; } .go .primary { flex: 2; } form.card.q > .go .primary { flex: 1 0 100%; order: -1; }
 }
 @media print { .sitehead, .sitefoot, .top, .side, .go, .noprint, .foot { display: none !important; } .shell { display: block; } body { background: #fff; } main { padding: 0; } .card { border: 0; padding: 12px 0; } .review dl > div { break-inside: avoid; } }

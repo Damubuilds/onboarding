@@ -28,12 +28,12 @@ function form(heading, fields, label, send, ...more) {
 }
 const quiet = (label, fn) => h('button.clear', { type: 'button', onclick: fn }, label);
 
-const signIn = () => form(t('Sign in'), [field(t('Email'), 'email', 'email', 'username', '', { required: true }), field(t('Password'), 'password', 'password', 'current-password', '', { required: true })], t('Sign in'),
+const signIn = sent => form(t('Sign in'), [sent && h('p.notetext', { role: 'status' }, sent), field(t('Email'), 'email', 'email', 'username', '', { required: true }), field(t('Password'), 'password', 'password', 'current-password', '', { required: true })], t('Sign in'),
   async v => { await api('POST', '/api/portal/login', v); await home(); }, C.canEmail && quiet(t('Forgot your password?'), () => ask(false)), C.canEmail && C.register && quiet(t('Create an account'), () => ask(true)));
 const ask = isNew => form(t(isNew ? 'Create an account' : 'Forgot your password?'), [isNew && field(t('Name'), 'name', 'text', 'name', '', { required: true }), field(t('Email'), 'email', 'email', 'email', '', { required: true }), isNew && field(t('Company'), 'company', 'text', 'organization')], t('Email me a link'),
-  async v => { await api('POST', '/api/portal/link', v); toast(t('Check your email. If the address is right, a link is on its way.')); signIn(); }, quiet(t('Back to sign in'), signIn));
+  async v => { await api('POST', '/api/portal/link', v); signIn(t('Check your email. If the address is right, a link is on its way.')); }, quiet(t('Back to sign in'), () => signIn()));
 const choose = token => form(t('Choose a password'), [field(t('New password'), 'password', 'password', 'new-password', '', { required: true, min: 10, help: t('At least 10 characters') })], t('Save password'),
-  async v => { await api('POST', '/api/portal/password', { token, ...v }); history.replaceState(null, '', location.pathname + location.search); await home(); }, quiet(t('Back to sign in'), signIn));
+  async v => { await api('POST', '/api/portal/password', { token, ...v }); history.replaceState(null, '', location.pathname + location.search); await home(); }, quiet(t('Back to sign in'), () => signIn()));
 
 async function home() {
   let me;
@@ -81,6 +81,7 @@ async function start() { try {
   setLang(C.language); document.documentElement.lang = lang();
   theme(document.documentElement, C.def.design);
   document.title = C.def.design.brand;
+  addEventListener('hashchange', () => { if (/^#set=/.test(location.hash)) location.reload(); }); // a password link opened while the portal is already open
   const token = /^#set=([\w-]+)/.exec(location.hash)?.[1];
   token ? choose(token) : await home();
 } catch (e) { app.replaceChildren(h('main', null, h('div.page', null, h('h1', null, e.message), h('div.go', null, h('button.btn.primary', { type: 'button', onclick: () => location.reload() }, t('Try again')))))); } }
