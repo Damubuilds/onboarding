@@ -2,9 +2,9 @@ import { h, toast, dialog, field, theme, when, size, FONTS } from './ui.js';
 import { isCourse, INPUTS, BLOCKS, CHOICES, OPS, isInput, letter, checkDef, hiddenNames, rulesOf, groupOf } from './rules.js';
 import { LANGUAGES } from './lang.js';
 import { headerBar, footerBar, embedUrl } from './parts.js';
-import { api, act, btn, f, publicUrl, pickFile, upload, settings, shareForm, sheetImport, download } from './admin.js';
+import { api, act, btn, f, publicUrl, openPath, pickFile, upload, settings, shareForm, sheetImport, download } from './admin.js';
 import { CONTENT, FIELDS, LOOKS, lessonOf, coverOf, applySettings } from './blocks.js';
-import { hero, tabs, glance, lessonsPanel, labelOf, length } from './course.js';
+import { hero, tabs, glance, lessonsPanel, labelOf, length, modules } from './course.js';
 import { blockEditor } from './studio.js';
 import { content } from './messages.js';
 
@@ -116,18 +116,34 @@ export async function builder(app, id) {
       }, '.primary')]);
   }
 
+  /** A module is the lessons next to each other that carry its name, so it is renamed, moved and deleted as one. */
+  function editModule(at) {
+    const all = modules(def.sections), n = all.findIndex(m => m.items.some(s => s.i === at)), mine = all[n], lessons = m => m.items.map(s => def.sections[s.i]);
+    const name = h('input', { id: 'modname', value: mine.name, placeholder: 'Getting started' }), change = fn => () => { const open = section(); commit(() => { fn(); si = Math.max(0, def.sections.indexOf(open)); qi = -1; tab = 'Section'; }); d.close(); };
+    const swap = by => change(() => { [all[n], all[n + by]] = [all[n + by], all[n]]; def.sections = all.flatMap(lessons); });
+    const d = dialog('Module', h('form.stack', { id: 'module', onsubmit: e => { e.preventDefault(); change(() => lessons(mine).forEach(s => { s.module = name.value.trim(); }))(); } }, f('Module name', name), h('p.muted', null, `${mine.items.length} lesson${mine.items.length === 1 ? '' : 's'}: ${mine.items.map(s => s.title).join(', ')}`),
+      h('div.row', null, n > 0 && btn('Move up', swap(-1), '.small'), n < all.length - 1 && btn('Move down', swap(1), '.small'), btn('Add a lesson', () => { const last = mine.items.at(-1).i + 1; commit(() => { def.sections.splice(last, 0, { id: sectionId(), title: 'New lesson', description: '', module: mine.name, questions: [] }); si = last; qi = -1; tab = 'Section'; }); d.close(); }, '.small'),
+        all.length > 1 && btn('Delete module', () => { change(() => { const gone = lessons(mine); def.sections = def.sections.filter(s => !gone.includes(s)); })(); toast('Module and its lessons removed. Undo brings them back.'); }, '.small.danger'))), [h('button.btn.primary', { form: 'module' }, 'Save name')]);
+    name.focus(); name.select();
+  }
+  function newModule() {
+    const names = modules(def.sections).map(m => m.name); let n = names.length + 1; while (names.includes(`Module ${n}`)) n++;
+    commit(() => { def.sections.push({ id: sectionId(), title: 'New lesson', description: '', module: `Module ${n}`, questions: [] }); si = def.sections.length - 1; qi = -1; tab = 'Section'; });
+    editModule(si);
+  }
+
   // ── Left: elements and sections ──
   function drawLeft() {
     const course = isCourse(def);
     const item = ([type, label]) => h('button', { type: 'button', draggable: 'true', onclick: () => add(type), ondragstart: e => e.dataTransfer.setData('text/plain', 'new:' + type) }, label);
     const asks = [h('h2', null, 'Questions'), h('div.palette', null, Object.entries(INPUTS).map(item))], blocks = [h('h2', null, 'Content'), h('div.palette', null, Object.entries(BLOCKS).map(item))];
-    const list = [h('h2', null, course ? 'Lessons' : 'Sections'), course && h('div', { style: 'margin-bottom:10px' }, btn('Add videos or pictures', addMedia, '.small.primary')),
-      h('div.sections', null, def.sections.map((s, i) => [course && s.module && s.module !== def.sections[i - 1]?.module && h('p.modname', null, s.module), h('button.pick', { type: 'button', draggable: 'true', ondragstart: e => e.dataTransfer.setData('text/plain', 'section:' + i), 'aria-current': i === si ? 'true' : null, onclick: () => { si = i; select(-1, 'Section'); canvas.scrollTop = 0; },
+    const list = [h('h2', null, course ? 'Modules and lessons' : 'Sections'), course && h('div', { style: 'margin-bottom:10px' }, btn('Add videos or pictures', addMedia, '.small.primary')),
+      h('div.sections', null, def.sections.map((s, i) => [course && (i ? (s.module ?? '') !== (def.sections[i - 1].module ?? '') : true) && h('button.modname', { type: 'button', title: 'Rename, move or add to this module', onclick: () => editModule(i) }, s.module || 'No module yet'), h('button.pick', { type: 'button', draggable: 'true', ondragstart: e => e.dataTransfer.setData('text/plain', 'section:' + i), 'aria-current': i === si ? 'true' : null, onclick: () => { si = i; select(-1, 'Section'); canvas.scrollTop = 0; },
         ondragover: e => { e.preventDefault(); e.currentTarget.classList.add('over'); }, ondragleave: e => e.currentTarget.classList.remove('over'),
         ondrop: e => { e.preventDefault(); const [kind, v] = e.dataTransfer.getData('text/plain').split(':'); if (kind === 'section' && Number(v) !== i) commit(() => { const [x] = def.sections.splice(Number(v), 1); if (course) x.module = s.module; def.sections.splice(i, 0, x); si = i; qi = -1; tab = 'Section'; }); else if (kind === 'move' && i !== si) commit(() => { const part = section().questions.splice(Number(v), span(Number(v))); def.sections[i].questions.push(...part); si = i; qi = def.sections[i].questions.length - part.length; }); else e.currentTarget.classList.remove('over'); } }, h('b', null, course ? i + 1 : letter(i)), s.title),
         i === si && section().questions.some(q => q.type === 'group') && h('div.outline', null, section().questions.map((q, j) => q.type === 'group' && h('button', { type: 'button', 'aria-current': j === qi ? 'true' : null, onclick: () => { select(j); canvas.querySelector(`[data-i="${j}"]`)?.scrollIntoView({ block: 'center' }); } }, `${q.label || 'End of group'} (${span(j) - 1})`)))])),
-      h('div', { style: 'margin-top:10px' }, btn(course ? 'Add empty lesson' : 'Add section', () => commit(() => { def.sections.splice(si + 1, 0, { id: sectionId(), title: course ? 'New lesson' : 'New section', description: '', ...(course && { module: section().module }), questions: [] }); si++; qi = -1; tab = 'Section'; }), '.small'), ' ', !course && btn('Add content page', () => commit(() => { def.sections.splice(si + 1, 0, { id: sectionId(), title: 'New page', description: '', questions: [{ type: 'banner', name: nameFor('Banner'), label: 'Your heading', text: 'A page of its own between two sections. Add video, text, a web page or code from the left.' }] }); si++; qi = 0; tab = 'Question'; }), '.small'))];
-    left.replaceChildren(...(course ? [...list, ...blocks, ...asks] : [...asks, ...blocks, ...list]).filter(Boolean)); // lessons come first in a guide: they are what you manage
+      h('div', { style: 'margin-top:10px' }, btn(course ? 'Add empty lesson' : 'Add section', () => commit(() => { def.sections.splice(si + 1, 0, { id: sectionId(), title: course ? 'New lesson' : 'New section', description: '', ...(course && { module: section().module }), questions: [] }); si++; qi = -1; tab = 'Section'; }), '.small'), ' ', course && btn('New module', newModule, '.small'), !course && btn('Add content page', () => commit(() => { def.sections.splice(si + 1, 0, { id: sectionId(), title: 'New page', description: '', questions: [{ type: 'banner', name: nameFor('Banner'), label: 'Your heading', text: 'A page of its own between two sections. Add video, text, a web page or code from the left.' }] }); si++; qi = 0; tab = 'Question'; }), '.small'))];
+    left.replaceChildren(...(course ? [...list, ...blocks, ...asks] : [...asks, ...blocks, ...list]).filter(Boolean)); // lessons come first in a course: they are what you manage
   }
 
   // ── Middle: the form itself ──
@@ -306,7 +322,7 @@ export async function builder(app, id) {
 
   title.textContent = def.title; undoBtn.disabled = redoBtn.disabled = true;
   document.title = `${def.title} | Builder`;
-  app.replaceChildren(h('div.builder', null, h('div.bar', null, h('a', { href: form.kind === 'guide' ? '#/guides' : '#/forms' }, form.kind === 'guide' ? 'Guides' : 'Forms'), title, state, h('span.grow'), undoBtn, redoBtn, phoneBtn, previewBtn, btn('Save', async () => { await save(); toast('Saved. Publish to make it live.'); }, '.small'), btn('Share', async () => { if (!form.versions.length) throw new Error('Publish the form first.'); shareForm({ ...await api('GET', 'forms/' + id), title: def.title }); }, '.small'), btn('Versions', history, '.small'), btn('Upload a sheet', async () => { await save(); sheetImport({ form: id, kind: form.kind }, fromSheet); }, '.small'), btn('Export', exportAs, '.small'),
-    btn(form.kind === 'guide' ? 'Open live guide' : 'Open live form', () => { if (!form.versions.length) throw new Error('Publish the form first.'); open(publicUrl('/f/' + form.slug), '_blank', 'noopener'); }, '.small'), btn('Publish', publish, '.small.primary')), left, canvas, right));
+  app.replaceChildren(h('div.builder', null, h('div.bar', null, h('a', { href: form.kind === 'guide' ? '#/guides' : '#/forms' }, form.kind === 'guide' ? 'Video Courses' : 'Forms'), title, state, h('span.grow'), undoBtn, redoBtn, phoneBtn, previewBtn, btn('Save', async () => { await save(); toast('Saved. Publish to make it live.'); }, '.small'), btn('Share', async () => { if (!form.versions.length) throw new Error('Publish the form first.'); shareForm({ ...await api('GET', 'forms/' + id), title: def.title }); }, '.small'), btn('Versions', history, '.small'), btn('Upload a sheet', async () => { await save(); sheetImport({ form: id, kind: form.kind }, fromSheet); }, '.small'), btn('Export', exportAs, '.small'),
+    btn(form.kind === 'guide' ? 'Open live course' : 'Open live form', () => { if (!form.versions.length) throw new Error('Publish the form first.'); open(publicUrl(openPath(form)), '_blank', 'noopener'); }, '.small'), btn('Publish', publish, '.small.primary')), left, canvas, right));
   draw();
 }

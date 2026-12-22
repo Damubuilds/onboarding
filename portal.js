@@ -46,10 +46,10 @@ async function home() {
   const guided = pages.some(p => p.blocks.some(b => b.type === 'guides')), shown = pages.filter(p => p.id !== 'guides' || me.guides.length);
   const begin = async (slug, token) => { try { location.href = page('r', token ?? (await api('POST', '/api/portal/start', { slug })).token); } catch (e) { toast(e.message, true); } };
   const BLOCKS = {
-    guides: x => h('section', null, h('h2', { style: 'margin-bottom:16px' }, x || t('Your guides')), me.guides.length ? catalogue(me.guides, g => begin(g.slug, g.token)) : h('p.notetext', null, t('No guides yet.'))),
+    guides: x => h('section', null, h('h2', { style: 'margin-bottom:16px' }, x || t('Your courses')), me.guides.length ? catalogue(me.guides, g => begin(g.slug, g.token)) : h('p.notetext', null, t('No courses yet.'))),
     messages: x => h('section.card', null, h('h2', null, x || t('Messages')), thread(me.messages, C.def.design.brand), composer(async text => { await api('POST', '/api/portal/message', { text }); await home(); })),
     forms: x => {
-      const mine = me.forms.filter(f => !f.guide || !guided), past = mine.filter(f => !EDITABLE.includes(f.status)), kind = f => t(f.guide ? 'Guide' : f.survey ? 'Survey' : 'Form');
+      const mine = me.forms.filter(f => !f.guide || !guided), past = mine.filter(f => !EDITABLE.includes(f.status)), kind = f => t(f.guide ? 'Video course' : f.survey ? 'Survey' : 'Form');
       const row = (f, date, label, cls) => h('li', null, h('span', null, f.title, h('small', null, `${kind(f)}, ${date}`)), h('span', null, t(STATUS[f.status])), h('span', null, `${f.done}/${f.total}`), h(cls, { href: page('r', f.token) }, t(label)));
       return [card(x || t('Your forms'), mine.filter(f => !past.includes(f)).map(f => row(f, when(f.updated), 'Continue', 'a.btn.primary')), t('Nothing to fill in right now.')),
         me.open.length > 0 && card(t('Open to you'), me.open.map(f => h('li', null, h('span', null, f.title, f.description && h('small', null, f.description)), f.anonymous ? h('a.btn', { href: page('f', f.slug) }, t('Start')) : h('button.btn', { type: 'button', onclick: () => begin(f.slug) }, t('Start'))))),

@@ -1,7 +1,7 @@
 // Content blocks: what each one can be set to, and the pages a client portal has. Shared by the server and every builder.
 import { BLOCKS, isInput } from './rules.js';
 
-const SIZE = { options: { '': 'Full width', medium: 'Medium', small: 'Small' } }, HEAD = ['label', 'Heading'], LINK = { placeholder: 'https:// or /f/form-name or /p/page-name' };
+const SIZE = { options: { '': 'Full width', medium: 'Medium', small: 'Small' } }, HEAD = ['label', 'Heading'], LINK = { placeholder: 'https:// or /f/form-name, /c/course-name or /p/page-name' };
 /** [key, label, options] for every setting of a block. upload: also offer a file picker for that key. */
 export const FIELDS = {
   note: [HEAD, ['text', 'Text', { rows: 6 }]],
@@ -22,12 +22,12 @@ export const FIELDS = {
 const { group, ...CONTENT } = BLOCKS; // eslint-disable-line no-unused-vars
 export { CONTENT };
 /** Parts of a portal that show the signed-in client their own things. */
-export const PLACES = { forms: 'Their forms', guides: 'Guides, with their progress', messages: 'Messages with you', payments: 'Their payments', files: 'Their files', profile: 'Their details and password' };
+export const PLACES = { forms: 'Their forms', guides: 'Video courses, with their progress', messages: 'Messages with you', payments: 'Their payments', files: 'Their files', profile: 'Their details and password' };
 export const PORTAL_BLOCKS = { ...PLACES, ...CONTENT, form: 'Link to a form' };
 export const PAGE_BLOCKS = { ...CONTENT, form: 'Form', contact: 'Message form' };
 
 export const LOOKS = { '': 'Simple, light', course: 'Course: dark, with a player and lesson list' };
-const START_PAGES = [['home', 'Home', ['forms', 'files']], ['guides', 'Guides', ['guides']], ['messages', 'Messages', ['messages']], ['payments', 'Payments', ['payments']], ['details', 'My details', ['profile']]];
+const START_PAGES = [['home', 'Home', ['forms', 'files']], ['guides', 'Courses', ['guides']], ['messages', 'Messages', ['messages']], ['payments', 'Payments', ['payments']], ['details', 'My details', ['profile']]];
 /** The pages of a portal. Portals saved before there were pages become one page with what they showed. */
 export const portalPages = def => def.pages?.length ? def.pages
   : def.show ? [{ id: 'home', title: 'Home', blocks: [...def.show, 'messages'].map(type => ({ type })).concat((def.widgets ?? []).map(widget => ({ type: 'widget', widget }))) }]

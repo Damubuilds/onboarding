@@ -8,7 +8,7 @@
 <title>Page not found</title>
 <script>
 // Links written as /f/name still work: they become /f/?name
-var m = /^(.*\/)(f|r|p|portal)\/([\w-]+)\/?$/.exec(location.pathname);
+var m = /^(.*\/)(f|c|r|p|portal)\/([\w-]+)\/?$/.exec(location.pathname);
 if (m) location.replace(m[1] + m[2] + '/?' + m[3] + location.hash);
 </script>
 <style>body{margin:0;font:17px/1.5 system-ui,sans-serif;color:#1b1b1a;background:#f4f4f2}main{max-width:34rem;margin:18vh auto 0;padding:0 24px}a{color:#b3140f}</style>

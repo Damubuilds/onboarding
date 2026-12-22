@@ -310,7 +310,7 @@ async function load() {
 
 const editing = location.hash.startsWith('#edit'); // a team member correcting answers
 try {
-  if (kind === 'f') await start();
+  if (kind === 'f' || kind === 'c') await start(); // /c/ is the address of a video course
   else {
     if (!key) throw Object.assign(new Error(t('This link is not complete. Open it again from the email we sent you.')), { status: 404 });
     await load();

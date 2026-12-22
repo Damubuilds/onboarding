@@ -4,8 +4,8 @@ import { t } from './lang.js';
 import { page, sandbox } from './site.js';
 
 export const SOCIAL = ['Instagram', 'Facebook', 'X', 'LinkedIn', 'YouTube', 'TikTok', 'Pinterest', 'WhatsApp'];
-/** /p/name, /f/name and /portal are this site's own pages; anything else must be https, mail or phone. */
-const own = u => /^\/(p|f|portal)(?:\/([\w-]*))?\/?$/.exec(u ?? '');
+/** /p/name, /f/name, /c/name and /portal are this site's own pages; anything else must be https, mail or phone. */
+const own = u => /^\/(p|f|c|portal)(?:\/([\w-]*))?\/?$/.exec(u ?? '');
 const okLink = u => /^(https:|mailto:|tel:)/.test(u ?? '') || !!own(u);
 export const go = u => { const m = own(u); return m ? page(m[1], m[2] ?? '') : u; };
 export const links = list => (list ?? []).filter(l => l.label && okLink(l.url)).map(l => h('a', { href: go(l.url), target: '_blank', rel: 'noopener' }, l.label));

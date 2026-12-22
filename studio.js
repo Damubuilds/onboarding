@@ -111,7 +111,7 @@ export const widgets = library({ kind: 'widget', hash: 'widgets', title: 'Widget
       side: () => item.id && btn('Copy page code', () => copy(`[[widget ${item.id}]]`)) };
   } });
 
-const SAMPLE = { forms: 'Client onboarding: in progress, 4 of 23 sections', guides: 'Cards for the guides you sent, and the open ones they can start', messages: 'Your conversation with this client', payments: '$250.00, paid', files: 'logo.png', profile: 'Name, company, phone and password' };
+const SAMPLE = { forms: 'Client onboarding: in progress, 4 of 23 sections', guides: 'Cards for the video courses you sent, and the open ones they can start', messages: 'Your conversation with this client', payments: '$250.00, paid', files: 'logo.png', profile: 'Name, company, phone and password' };
 export const portals = library({ kind: 'portal', hash: 'portals', title: 'Client portals', noun: 'portal', intro: 'The area where clients sign in. Give it as many pages as you like, each with their forms, messages, payments and files, and your own banners, videos, text and web pages. The first portal is used at /portal; each one also has its own link.',
   fresh: () => ({ title: 'Welcome, {name}', welcome: '', pages: portalPages({}), design: { brand: settings.agency, logo: settings.logo || '', primary: settings.primary || '#dc2626', background: '#f4f4f2', font: settings.font || 'Inter', width: 900 } }), thumb: x => h('p', { style: `border-left:6px solid ${/^#\w{6}$/.test(x.def.design?.primary) ? x.def.design.primary : '#dc2626'};padding-left:12px` }, x.def.title.replace('{name}', 'Ada')),
   async editor(item, view) {
