@@ -176,7 +176,7 @@ function choosePassword(token) {
   } }, h('h1', null, 'Choose a new password'), h('div.q', null, h('label', { for: 'pw' }, 'New password'), h('p.muted', null, 'At least 12 characters'), pw, check('Show password', { onchange: e => { pw.type = e.target.checked ? 'text' : 'password'; } }), err), h('button.btn.primary', null, 'Save password'), h('button.btn.quiet', { type: 'button', onclick: () => signIn() }, 'Back to sign in')));
   pw.focus();
 }
-const help = () => dialog('Help', h('div.stack', null, [['Send a form to a client', 'Press Create, then Invite a client. Choose only the sections they need, and send the private link.'], ['Change a form', 'Open it in the Form Builder. Edits save on their own but clients see them only after you press Publish.'], ['Make a visual onboard', 'Open Visual Onboard, press New visual onboard, then Add videos or pictures. Overview shows every module and lesson as cards you can drag, rename and add to. Preview runs it exactly as a client sees it. Publish, and press Send to a client. You see which lessons each client finished.'], ['Upload questions from Excel', 'Under My Forms or Visual Onboard press From a spreadsheet, download the example, change it and upload it. To change an existing form in Excel, open it, press Export, edit the file, then press Upload a sheet.'], ['Check what clients learned', 'Open a lesson, add a choice question under the video and set its right answer. For videos you upload you can also ask that they are watched to the end.'], ['Ask for corrections', 'Open the submission, set the status to Changes requested and write what is missing. The form reopens for the client.'], ['Get paid', 'Add your Stripe, PayPal, Zelle or bank details under Payments, then set an amount on the form under Finish.'], ['Send email', 'Set up Email Settings (SMTP) or Google Scripts. Without one of them you copy links and send them yourself.'], ['Talk to clients', 'Everything clients write lands in the Inbox. Press Forwarding there to get it by email too.'], ['Add video, banners or web pages', 'In the Form Builder use Content on the left, or Add content page. Portals and Custom Pages have the same blocks.']].map(([t, d]) => h('div', null, h('strong', null, t), h('p', null, d))), h('p.muted', null, 'In the builder: Ctrl+Z undoes, Ctrl+Shift+Z redoes, Ctrl+D duplicates the selected question, Alt with the up or down arrow moves it.')));
+const help = () => dialog('Help', h('div.stack', null, [['Send a form to a client', 'Press Create, then Invite a client. Choose only the sections they need, and send the private link.'], ['Change a form', 'Open it in the Form Builder. Edits save on their own but clients see them only after you press Publish.'], ['Make a visual onboard', 'Open Visual Onboard, press New visual onboard, then Add videos or pictures. Overview shows every module and lesson as cards you can drag, rename and add to. Preview runs it exactly as a client sees it. Publish, and press Send to a client. You see which lessons each client finished.'], ['Upload questions from Excel', 'Under My Forms or Visual Onboard press From a spreadsheet, download the example, change it and upload it. To change an existing form in Excel, open it, press Export, edit the file, then press Upload a sheet.'], ['Check what clients learned', 'Open a lesson, add a choice question under the video and set its right answer. For videos you upload you can also ask that they are watched to the end.'], ['Ask for corrections', 'Open the submission, set the status to Changes requested and write what is missing. The form reopens for the client.'], ['Invite many clients at once', 'Under CRM / Contacts import a CSV, tick the people and press Invite them. Each gets a private link.'], ['Bring back something you deleted', 'General Settings, Backup: choose a day and press Bring back what is gone. Nothing you have now is changed.'], ['Get paid', 'Add your Stripe, PayPal, Zelle or bank details under Payments, then set an amount on the form under Finish.'], ['Send email', 'Set up Email Settings (SMTP) or Google Scripts. Without one of them you copy links and send them yourself.'], ['Talk to clients', 'Everything clients write lands in the Inbox. Press Forwarding there to get it by email too.'], ['Add video, banners or web pages', 'In the Form Builder use Content on the left, or Add content page. Portals and Custom Pages have the same blocks.']].map(([t, d]) => h('div', null, h('strong', null, t), h('p', null, d))), h('p.muted', null, 'In the builder: Ctrl+Z undoes, Ctrl+Shift+Z redoes, Ctrl+D duplicates the selected question, Alt with the up or down arrow moves it.')));
 
 async function bell(button) {
   const { events } = await api('GET', 'bell');
@@ -299,6 +299,20 @@ async function invite(contactId, formId) {
     h('div.row', { style: 'margin-bottom:10px' }, btn('Select all', () => boxes().forEach(b => { b.checked = true; }), '.small'), btn('Clear all', () => boxes().forEach(b => { b.checked = false; }), '.small')), list));
   const d = dialog('Invite a client', box, [h('button.btn.primary', { form: 'invite' }, 'Create private link')]);
 }
+/** The same form to everyone who is ticked. */
+async function inviteMany(ids) {
+  const ready = (await api('GET', 'forms')).filter(x => x.version && !x.archived); if (!ready.length) return toast('Publish a form first.', true);
+  const form = h('select', null, ready.map(x => h('option', { value: x.id }, `${x.title} (${TYPES[x.kind].toLowerCase()})`))), mail = check('Email the invitations now', { checked: true });
+  const d = dialog(`Invite ${ids.length} ${ids.length === 1 ? 'contact' : 'contacts'}`, h('div.stack', null, f('What to send', form), settings.mailReady ? [mail, h('p.muted', null, 'They leave 20 a minute. A free Gmail account sends about 100 emails a day; the rest is tried again until the next day.')] : h('p.muted', null, 'Email is not connected yet, so you get a list of private links to send yourself.'), h('p.muted', null, 'Everyone gets the whole form and their own link. Whoever still has it open keeps the link they have.')),
+    [btn('Create the invitations', async () => {
+      const made = [], email = settings.mailReady && mail.querySelector('input').checked; let open = 0;
+      try { for (let i = 0; i < ids.length; i += 100) { const x = await api('POST', 'responses/invite', { form_id: Number(form.value), contact_ids: ids.slice(i, i + 100), email }); made.push(...x.made); open += x.open; if (ids.length > 100) toast(`${Math.min(i + 100, ids.length)} of ${ids.length}`); } }
+      catch (e) { if (!made.length) throw e; toast(`Stopped after ${made.length}: ${e.message} Press Invite them again for the rest; nobody gets it twice.`, true); }
+      d.close(); await contacts();
+      const list = made.map(x => `${x.email}\t${publicUrl('/r/' + x.token)}`).join('\n');
+      const out = dialog(`${made.length} invited`, h('div.stack', null, open > 0 && h('p', null, `${open} already had it open and kept their link.`), made.length > 0 && f('Email and private link', h('textarea.code', { rows: 8, readonly: true, value: list, onfocus: e => e.target.select() }), 'Paste it into a spreadsheet: it falls into two columns.')), [made.length > 0 && btn('Copy the list', () => copy(list)), btn('Done', () => out.close(), '.primary')].filter(Boolean));
+    }, '.primary')]);
+}
 const localOnly = url => /\/\/(localhost|127\.)/.test(url) && h('p', { style: 'color:var(--bad)' }, 'This link only works on this computer until the app is hosted online.');
 /** guide: its title, when that is what the link opens. */
 function shareLink({ id, token }, c, guide) {
@@ -306,7 +320,7 @@ function shareLink({ id, token }, c, guide) {
   const [subject, body] = settings.templates[guide ? 'guide' : 'invite'].map(t => t.replaceAll('{{title}}', guide).replaceAll('{{name}}', name).replaceAll('{{link}}', url).replaceAll('{{agency}}', settings.agency));
   const from = fromPick(c.box);
   const d = dialog('Private link ready', h('div.stack', null, h('p', null, 'Anyone with this link can open it, so send it only to the client.'), f('Link', h('input', { value: url, readonly: true, onfocus: e => e.target.select() })), localOnly(url), settings.mailReady && from.many && f('Send from', from, 'Later emails to this client use the same address.')),
-    [btn('Copy link', () => copy(url)), settings.mailReady ? btn('Email the invitation', async () => { await api('POST', `responses/${id}/email`, { kind: 'invite', from: from.value }); d.close(); toast(`Invitation sent to ${c.email}`); await route(); }, '.primary') : h('a.btn.primary', { href: `mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` }, 'Write the email')]);
+    [btn('Copy link', () => copy(url)), settings.smsReady && c.phone && btn('Text the link', async () => { await api('POST', `responses/${id}/text`, { kind: 'invite' }); toast(`Texted to ${c.phone}`); await route(); }), settings.mailReady ? btn('Email the invitation', async () => { await api('POST', `responses/${id}/email`, { kind: 'invite', from: from.value }); d.close(); toast(`Invitation sent to ${c.email}`); await route(); }, '.primary') : h('a.btn.primary', { href: `mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` }, 'Write the email')].filter(Boolean));
 }
 
 // ── Submissions ───────────────────────────────────────────────
@@ -357,6 +371,7 @@ async function submission(id) {
       h('section.panel.stack', null, h('h2', null, 'Private notes'), h('label', null, h('span.vh', null, 'Private notes'), notes), h('div', null, btn('Save notes', async () => { await api('PATCH', 'responses/' + id, { notes: notes.value }); toast('Notes saved'); }))),
       h('section.panel', null, h('h2', null, 'Activity'), feed(r.events)), h('section.panel', null, h('h2', null, 'Emails'), mailRows(r.mails)),
       h('section.panel.stack', null, h('h2', null, 'More'), settings.mailReady && ['invited', 'draft', 'changes'].includes(r.status) && btn('Email the client a reminder', async () => { await api('POST', `responses/${id}/email`, { kind: 'reminder' }); toast('Reminder sent'); await again(); }),
+        settings.smsReady && c.phone && ['invited', 'draft', 'changes'].includes(r.status) && btn('Text the client a reminder', async () => { try { await api('POST', `responses/${id}/text`, { kind: 'reminder' }); toast('Text sent'); } finally { await again(); } }),
         btn('Replace the private link', () => sure('Replace the private link?', 'The current link stops working at once. You will need to send the client the new one.', 'Replace link', async () => { const { token } = await api('POST', `responses/${id}/rotate`); await again(); shareLink({ id, token }, c); })),
         btn('Delete this submission', () => sure('Delete this submission?', `All answers and files from ${who(c)} for this form will be deleted for good.`, 'Delete for good', async () => { await api('DELETE', 'responses/' + id); location.hash = '#/submissions'; }), '.danger')))));
 }
@@ -377,16 +392,19 @@ function editContact(c = { tags: [], fields: {} }, done) {
 let cards = true;
 const layoutButton = redraw => { const b = h('button.btn', { type: 'button', onclick: () => { cards = !cards; b.textContent = cards ? 'Show as list' : 'Show as grid'; redraw(); } }, cards ? 'Show as list' : 'Show as grid'); return b; };
 async function contacts() {
-  const all = await api('GET', 'contacts'), out = h('div'), tags = [...new Set(all.flatMap(c => c.tags))].sort(), fold = await folders('contacts', contacts);
+  const all = await api('GET', 'contacts'), out = h('div'), tags = [...new Set(all.flatMap(c => c.tags))].sort(), picked = new Set(), inviteBtn = btn('Invite them', () => inviteMany([...picked]), '.small.primary'), many = h('div.row', { hidden: !all.length }, h('strong'), btn('Tick all shown', () => { rows.forEach(c => picked.add(c.id)); picked.changed(); draw(); }, '.small'), btn('Untick all', () => { picked.clear(); picked.changed(); draw(); }, '.small'), inviteBtn);
+  let rows = [];
+  picked.changed = () => { many.classList.toggle('bulk', !!picked.size); inviteBtn.disabled = !picked.size; many.firstChild.textContent = picked.size ? `${picked.size} ticked` : 'Invite several people at once'; };
+  const fold = await folders('contacts', contacts, picked);
   fold.rows = all; fold.draw = () => draw();
   const q = h('input', { type: 'search', placeholder: 'Name, email, company, phone or custom field', oninput: () => draw() }), t = h('select', { onchange: () => draw() }, h('option', { value: '' }, 'Any tag'), tags.map(x => h('option', null, x)));
   function draw() {
-    const rows = fold.only(all).filter(c => (!t.value || c.tags.includes(t.value)) && JSON.stringify([c.name, c.email, c.company, c.phone, Object.values(c.fields)]).toLowerCase().includes(q.value.toLowerCase())), none = empty(all.length ? 'No contact matches.' : 'No contacts yet. Add one, or import a CSV file.');
+    rows = fold.only(all).filter(c => (!t.value || c.tags.includes(t.value)) && JSON.stringify([c.name, c.email, c.company, c.phone, Object.values(c.fields)]).toLowerCase().includes(q.value.toLowerCase())); const none = empty(all.length ? 'No contact matches.' : 'No contacts yet. Add one, or import a CSV file.');
     out.replaceChildren(cards && rows.length ? cardList('div.people', rows, c => h('a', { href: '#/contact/' + c.id, ...dragRow(fold, c) }, fold.tick(c), h('span.avatar', null, (c.name || c.email).split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase()), h('div', null, h('strong', null, c.name || c.email), h('small', null, [c.company, c.email].filter(Boolean).join(', ')), h('div.row', null, c.tags.map(x => h('span.tag', null, x)), h('small', null, `${c.onboardings} ${c.onboardings === 1 ? 'form' : 'forms'}`)))))
       : grid([['Contact', c => [h('a', { href: '#/contact/' + c.id }, c.name || c.email), h('small', null, c.email)], c => c.name || c.email], ['Company', c => c.company, c => c.company], ['Phone', c => c.phone], ['Tags', c => h('div.row', null, c.tags.map(x => h('span.tag', null, x)))], ['Folder', c => c.folder, c => c.folder], ['Client login', c => c.login ? c.last_login ? `Signed in ${when(c.last_login)}` : 'Has a password' : 'Not set up', c => c.last_login ?? (c.login ? '1' : '')], ['#Forms', c => c.onboardings, c => c.onboardings], ['Added', c => when(c.created), c => c.created]], rows, none, fold.picked));
   }
   show('CRM / Contacts', [layoutButton(draw), btn('Import CSV', () => pickFile('.csv,text/csv', async ([file]) => { const r = await api('POST', 'import/contacts', { csv: await file.text() }); toast(`${r.added} added, ${r.existing} already there, ${r.invalid} without a valid email`); await contacts(); })), exportBtns('contacts'), btn('Add contact', () => editContact(undefined, id => { location.hash = '#/contact/' + id; }), '.primary')],
-    h('div.filters', null, h('label', null, 'Search', q), h('label', null, 'Tag', t)), fold.bar, out);
+    h('div.filters', null, h('label', null, 'Search', q), h('label', null, 'Tag', t)), fold.bar, many, out);
   fold.paint(); draw();
 }
 async function contact(id) {
@@ -498,10 +516,12 @@ async function files() {
 const BOOKED = { requested: 'Requested', confirmed: 'Confirmed', declined: 'Declined', done: 'Done' }, BOOKTAG = { requested: 'submitted', confirmed: 'live', declined: 'changes', done: '' };
 /** Booking times are your own wall-clock time, so they are shown as written, never shifted by time zone. */
 const bookingWhen = s => new Date(s + 'Z').toLocaleString(undefined, { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-let month = new Date().toISOString().slice(0, 7), asCalendar = true;
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: dates.zone || undefined }); // your own day, not the one in London
+let month, asCalendar = true;
 async function bookings() {
+  month ??= today().slice(0, 7);
   const [{ bookings: all }, people] = await Promise.all([api('GET', 'bookings'), api('GET', 'contacts')]), fold = await folders('bookings', bookings), out = h('div');
-  const editBooking = (b = { contact_id: '', title: '', starts: new Date().toISOString().slice(0, 10) + 'T10:00', minutes: 60, status: 'confirmed', notes: '' }) => {
+  const editBooking = (b = { contact_id: '', title: '', starts: today() + 'T10:00', minutes: 60, status: 'confirmed', notes: '' }) => {
     const v = { ...b }, input = (k, label, x) => f(label, h('input', { value: v[k] ?? '', oninput: e => { v[k] = e.target.value; }, ...x }));
     const tell = check('Email the client about this', { checked: !b.id || b.status !== v.status });
     const d = dialog(b.id ? 'Booking' : 'New booking', h('div.stack', null,
@@ -516,11 +536,11 @@ async function bookings() {
   function draw() {
     const rows = fold.only(all);
     if (!asCalendar) return out.replaceChildren(grid([['Client', b => h('button.clear', { type: 'button', onclick: () => editBooking(b) }, who(b)), who], ['Booking', b => b.title, b => b.title], ['When', b => bookingWhen(b.starts), b => b.starts], ['#Minutes', b => b.minutes, b => b.minutes], ['Status', b => h(`span.tag.${BOOKTAG[b.status]}`, null, BOOKED[b.status]), b => b.status], ['Folder', b => b.folder, b => b.folder]], rows, empty('No bookings yet. Add one, or set a date question under Finish in a form.'), fold.picked));
-    const first = new Date(month + '-01T00:00Z'), pad = (first.getUTCDay() + 6) % 7, days = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate(), today = new Date().toISOString().slice(0, 10);
+    const first = new Date(month + '-01T00:00Z'), pad = (first.getUTCDay() + 6) % 7, days = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate(), now = today();
     const shift = n => { const d = new Date(first); d.setUTCMonth(d.getUTCMonth() + n); month = d.toISOString().slice(0, 7); draw(); };
-    out.replaceChildren(h('div.row', { style: 'margin-bottom:10px' }, btn('Previous', () => shift(-1), '.small'), h('h2', { style: 'margin:0' }, first.toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })), btn('Next', () => shift(1), '.small'), btn('Today', () => { month = today.slice(0, 7); draw(); }, '.small.quiet')),
+    out.replaceChildren(h('div.row', { style: 'margin-bottom:10px' }, btn('Previous', () => shift(-1), '.small'), h('h2', { style: 'margin:0' }, first.toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })), btn('Next', () => shift(1), '.small'), btn('Today', () => { month = now.slice(0, 7); draw(); }, '.small.quiet')),
       h('div.cal', null, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => h('b.dow', null, x)), Array.from({ length: pad }, () => h('div.day.off')),
-        Array.from({ length: days }, (_, i) => { const day = `${month}-${String(i + 1).padStart(2, '0')}`; return h(day === today ? 'div.day.today' : 'div.day', null, h('span.num', null, i + 1), rows.filter(b => b.starts.startsWith(day)).sort((a, b) => a.starts.localeCompare(b.starts)).map(chipOf)); })));
+        Array.from({ length: days }, (_, i) => { const day = `${month}-${String(i + 1).padStart(2, '0')}`; return h(day === now ? 'div.day.today' : 'div.day', null, h('span.num', null, i + 1), rows.filter(b => b.starts.startsWith(day)).sort((a, b) => a.starts.localeCompare(b.starts)).map(chipOf)); })));
   }
   fold.rows = all; fold.draw = draw;
   const waiting = all.filter(b => b.status === 'requested').length;

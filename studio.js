@@ -55,7 +55,12 @@ function runCode(frame, code) { clearTimeout(previewTimer); previewTimer = setTi
 let unsaved = null;
 addEventListener('click', e => { const a = unsaved?.() && e.target.closest?.('a[href^="#"]'); if (!a) return; e.preventDefault(); e.stopPropagation(); sure('Leave without saving?', 'What you changed since the last save is lost.', 'Leave', () => { unsaved = null; location.hash = a.getAttribute('href'); }); }, true);
 addEventListener('beforeunload', e => unsaved?.() && e.preventDefault());
-addEventListener('hashchange', () => { unsaved = null; }); // shortcut: the browser's own Back button does not ask, use drafts on the server if that ever bites
+/** The browser's own Back button asks too. This listener is added before the admin's, so the editor stays on screen meanwhile. */
+addEventListener('hashchange', e => {
+  if (!unsaved?.()) { unsaved = null; return; }
+  e.stopImmediatePropagation(); history.pushState(null, '', e.oldURL);
+  sure('Leave without saving?', 'What you changed since the last save is lost.', 'Leave', () => { unsaved = null; location.hash = new URL(e.newURL).hash; });
+});
 
 /** List, editor and live preview for one kind of saved part. */
 function library({ kind, hash, title, noun, intro, fresh, thumb, editor }) {
