@@ -7,8 +7,8 @@ export const INPUTS = {
   date: 'Date', time: 'Time', file: 'File upload',
 };
 export const BLOCKS = { group: 'Question group', note: 'Text block', banner: 'Banner', image: 'Image', video: 'Video', audio: 'Audio', pdf: 'PDF', embed: 'Web page', html: 'Embed code', widget: 'Saved widget' };
-/** What you can build and send. A video course is stored as 'guide'. */
-export const TYPES = { form: 'Form', survey: 'Survey', guide: 'Video course' };
+/** What you can build and send. A visual onboard (video modules) is stored as 'guide'. */
+export const TYPES = { form: 'Form', survey: 'Survey', guide: 'Visual onboard' };
 export const WIDGETS = { youtube: 'YouTube video', vimeo: 'Vimeo video', mp4: 'Video file (MP4)', mp3: 'Audio file (MP3)', spotify: 'Spotify', soundcloud: 'SoundCloud', pdf: 'PDF', calendar: 'Calendar or booking page', map: 'Map', iframe: 'Any web page', html: 'HTML, CSS and JavaScript' };
 export const CHOICES = ['radio', 'checkbox', 'select'];
 export const isInput = q => Object.hasOwn(INPUTS, q.type);
