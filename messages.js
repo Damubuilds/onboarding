@@ -17,15 +17,17 @@ export function composer(send) {
 }
 
 /** For visitors who are not signed in. What they send lands in the inbox as a new conversation. */
+let made = 0; // a page can hold several of these, and each box needs its own id
 export function contactForm(q) {
-  const input = (label, name, type, auto, required) => h('div.q', null, h('label', { for: 'c-' + name }, label), h('input', { id: 'c-' + name, name, type, autocomplete: auto, required })), err = h('p.err', { role: 'alert' });
+  const id = `c${++made}-`;
+  const input = (label, name, type, auto, required) => h('div.q', null, h('label', { for: id + name }, label), h('input', { id: id + name, name, type, autocomplete: auto, required })), err = h('p.err', { role: 'alert' });
   const box = h('form.contactform', { onsubmit: async e => {
     e.preventDefault();
     const b = box.querySelector('.primary'); b.disabled = true; err.textContent = '';
     try { await api('POST', '/api/message', { ...Object.fromEntries(new FormData(box)), page: document.title }); box.replaceChildren(h('p', { role: 'status' }, t('Thank you. We have your message and will reply by email.'))); }
     catch (x) { err.textContent = x.message; b.disabled = false; }
   } }, q.label && h('h3', null, q.label), q.text && h('p.notetext', null, q.text), input(t('Your name'), 'name', 'text', 'name', true), input(t('Email'), 'email', 'email', 'email', true),
-  h('div.q', null, h('label', { for: 'c-text' }, t('Your message')), h('textarea', { id: 'c-text', name: 'text', rows: 5, maxlength: 5000, required: true })),
+  h('div.q', null, h('label', { for: id + 'text' }, t('Your message')), h('textarea', { id: id + 'text', name: 'text', rows: 5, maxlength: 5000, required: true })),
   h('input.vh', { name: 'website', tabindex: '-1', autocomplete: 'off', 'aria-hidden': 'true' }), // people never see this; bots fill it in
   err, h('div.go', null, h('button.btn.primary', null, t('Send message'))));
   return box;

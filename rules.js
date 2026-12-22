@@ -9,6 +9,10 @@ export const INPUTS = {
 export const BLOCKS = { group: 'Question group', note: 'Text block', banner: 'Banner', image: 'Image', video: 'Video', audio: 'Audio', pdf: 'PDF', embed: 'Web page', html: 'Embed code', widget: 'Saved widget' };
 /** What you can build and send. A visual onboard (video modules) is stored as 'guide'. */
 export const TYPES = { form: 'Form', survey: 'Survey', guide: 'Visual onboard' };
+/** Name for a copy that nothing else uses: "Main copy", "Main copy 2". */
+export const copyName = (name, taken) => { const used = new Set(taken.map(x => x.toLowerCase())), base = name.slice(0, 90) + ' copy'; let out = base; for (let n = 2; used.has(out.toLowerCase()); n++) out = `${base} ${n}`; return out; };
+/** A share of the whole for people to read. A few out of thousands is not "0%". */
+export const percent = (part, whole) => !whole ? 'None yet' : part > 0 && part / whole < 0.01 ? 'Under 1%' : Math.round(part / whole * 100) + '%';
 export const WIDGETS = { youtube: 'YouTube video', vimeo: 'Vimeo video', mp4: 'Video file (MP4)', mp3: 'Audio file (MP3)', spotify: 'Spotify', soundcloud: 'SoundCloud', pdf: 'PDF', calendar: 'Calendar or booking page', map: 'Map', iframe: 'Any web page', html: 'HTML, CSS and JavaScript' };
 export const CHOICES = ['radio', 'checkbox', 'select'];
 /** Every type that needs a list of options. In a grid they are the rows, and each answer is kept as "row: column". */
