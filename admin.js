@@ -156,13 +156,23 @@ const remembered = k => { try { return localStorage.getItem(k); } catch { return
 
 function signIn(problem = '') {
   const pw = h('input', { type: 'password', id: 'pw', autocomplete: 'current-password', required: true }), email = h('input', { id: 'email', autocomplete: 'username' }), err = h('p.err', { role: 'alert' }, problem);
+  const mailMe = (label, reset) => h('button.btn.quiet', { type: 'button', onclick: act(async () => { if (!email.value.includes('@')) { email.focus(); throw new Error('Type your email first.'); } await call('POST', '/api/login/link', { email: email.value, reset }); toast(`If that email has an account, a ${reset ? 'reset' : 'sign-in'} link is on its way.`); }) }, label);
   document.querySelectorAll('dialog').forEach(d => d.close());
   app.replaceChildren(h('form.login', { onsubmit: async e => {
     e.preventDefault();
     try { await call('POST', '/api/login', { email: email.value, password: pw.value }); await boot(); } catch (x) { err.textContent = x.message; pw.select(); }
   } }, h('h1', null, 'Admin sign in'), h('div.q', null, h('label', { for: 'email' }, 'Email or user name'), email), h('div.q', null, h('label', { for: 'pw' }, 'Password'), pw, check('Show password', { onchange: e => { pw.type = e.target.checked ? 'text' : 'password'; } }), err), h('button.btn.primary', null, 'Sign in'),
-    h('button.btn.quiet', { type: 'button', onclick: act(async () => { if (!email.value.includes('@')) { email.focus(); throw new Error('Type your email first.'); } await call('POST', '/api/login/link', { email: email.value }); toast('If that email has an account, a sign-in link is on its way.'); }) }, 'Email me a sign-in link'), h('p.muted', null, 'Are you a client? ', h('a', { href: page('portal') }, 'Go to the client portal'))));
+    mailMe('Forgot your password?', true), mailMe('Email me a sign-in link', false), h('p.muted', null, 'Are you a client? ', h('a', { href: page('portal') }, 'Go to the client portal'))));
   email.focus();
+}
+/** From a reset email. The link is only used up when a password is saved, so opening it twice does no harm. */
+function choosePassword(token) {
+  const pw = h('input', { type: 'password', id: 'pw', autocomplete: 'new-password', minlength: 12, required: true }), err = h('p.err', { role: 'alert' });
+  app.replaceChildren(h('form.login', { onsubmit: async e => {
+    e.preventDefault();
+    try { if (token) await call('POST', '/api/login/token', { token }); token = ''; await call('POST', '/api/admin/password', { next: pw.value }); toast('Password saved. You are signed in.'); await boot(); } catch (x) { err.textContent = x.message; }
+  } }, h('h1', null, 'Choose a new password'), h('div.q', null, h('label', { for: 'pw' }, 'New password'), h('p.muted', null, 'At least 12 characters'), pw, check('Show password', { onchange: e => { pw.type = e.target.checked ? 'text' : 'password'; } }), err), h('button.btn.primary', null, 'Save password'), h('button.btn.quiet', { type: 'button', onclick: () => signIn() }, 'Back to sign in')));
+  pw.focus();
 }
 const help = () => dialog('Help', h('div.stack', null, [['Send a form to a client', 'Press Create, then Invite a client. Choose only the sections they need, and send the private link.'], ['Change a form', 'Open it in the Form Builder. Edits save on their own but clients see them only after you press Publish.'], ['Make a video or picture guide', 'Open Guides, press New guide, then Add videos or pictures. Set the module, length and cover, publish, and press Send to a client. You see which lessons each client finished.'], ['Upload questions from Excel', 'Under My Forms or Guides press From a spreadsheet, download the example, change it and upload it. To change an existing form in Excel, open it, press Export, edit the file, then press Upload a sheet.'], ['Check what clients learned', 'Open a lesson, add a choice question under the video and set its right answer. For videos you upload you can also ask that they are watched to the end.'], ['Ask for corrections', 'Open the submission, set the status to Changes requested and write what is missing. The form reopens for the client.'], ['Get paid', 'Add your Stripe, PayPal, Zelle or bank details under Payments, then set an amount on the form under Finish.'], ['Send email', 'Set up Email Settings (SMTP) or Google Scripts. Without one of them you copy links and send them yourself.'], ['Talk to clients', 'Everything clients write lands in the Inbox. Press Forwarding there to get it by email too.'], ['Add video, banners or web pages', 'In the Form Builder use Content on the left, or Add content page. Portals and Custom Pages have the same blocks.']].map(([t, d]) => h('div', null, h('strong', null, t), h('p', null, d))), h('p.muted', null, 'In the builder: Ctrl+Z undoes, Ctrl+Shift+Z redoes.')));
 
@@ -522,6 +532,8 @@ export async function route() {
 }
 async function boot() {
   app.replaceChildren(h('p.loading', { role: 'status' }, 'Loading'));
+  const reset = /^#reset=([\w-]+)/.exec(location.hash)?.[1];
+  if (reset) { history.replaceState(null, '', location.pathname + '#/'); return choosePassword(reset); }
   const token = /^#signin=([\w-]+)/.exec(location.hash)?.[1]; // a sign-in link: used once, then gone from the address
   if (token) { history.replaceState(null, '', location.pathname + '#/'); try { await call('POST', '/api/login/token', { token }); } catch (e) { return signIn(e.message); } }
   try { await refresh(); } catch (e) { if (e.status === 401) return; app.replaceChildren(h('div.loading', null, h('p', null, e.message), h('p', null, btn('Try again', boot, '.primary')))); return; }
