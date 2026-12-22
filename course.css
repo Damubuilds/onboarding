@@ -46,3 +46,4 @@ html[data-look=course] body { font-size: 18px; background: var(--pageimage, none
 [data-look=course] .notice.bad { background: var(--card); }
 
 [data-look=course] .asks { margin-bottom: 18px; } [data-look=course] .asks h2 { margin: 0 0 4px; font-size: 1.25rem; }
+.lessons li button[disabled] { opacity: .6; cursor: not-allowed; }

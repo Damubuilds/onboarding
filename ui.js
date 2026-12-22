@@ -2,7 +2,7 @@
 import { INPUTS, fill, otherKey, answered } from './rules.js';
 import { widgetBox, embedUrl, links } from './parts.js';
 import { t } from './lang.js';
-import { API, page } from './site.js';
+import { API, page, key } from './site.js';
 
 /** h('button.btn', { onclick }, 'Save'): text is always inserted as text, never as HTML. */
 export function h(tag, props, ...kids) {
@@ -25,7 +25,10 @@ const kept = k => { try { return localStorage.getItem(k); } catch { return null;
 const keep = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* private mode: signed in for this visit only */ } };
 /** Your sign-in, sent by the page itself. The admin's and a client's are kept apart. */
 export const signedIn = () => Object.fromEntries([['x-session', kept('session')], ['x-client', kept('client')]].filter(x => x[1]));
+/** Set when this page is the preview inside a builder: the builder answers instead of the server. */
+export const trying = (() => { try { return key() === 'try' && window.parent !== window && !!window.parent.tryApi; } catch { return false; } })();
 export async function api(method, url, body, file) {
+  if (trying) return window.parent.tryApi(method, url, body, file);
   let res;
   // Reading is tried three times: a server that was asleep, or a dropped connection, should not show as an outage
   for (let tries = method === 'GET' ? 3 : 1; tries--;) {
@@ -110,7 +113,7 @@ export function theme(el, design) {
 }
 
 /** Links people type or upload: https only, or files and pages of this site. */
-export const safeUrl = u => /^https:\/\/\S+$/.test(u ?? '') ? u : /^\/files\/[\w-]+$/.test(u ?? '') ? API + u : /^\/[pf]\/[\w-]+$/.test(u ?? '') ? page(u[1], u.slice(3)) : '';
+export const safeUrl = u => /^https:\/\/\S+$/.test(u ?? '') ? u : /^\/files\/[\w-]+$/.test(u ?? '') ? API + u : /^\/[pfc]\/[\w-]+$/.test(u ?? '') ? page(u[1], u.slice(3)) : '';
 export const fileUrl = (id, token) => `${API}/files/${id}${token ? '?t=' + token : ''}`;
 
 /** Text with **bold**, [links](https://...) and plain web addresses. Everything else stays text. */
@@ -151,21 +154,33 @@ function block(q, ctx) {
   else if (q.type === 'audio') body = h('audio', { src: url, controls: true, preload: 'metadata' });
   else if (q.type === 'pdf') body = h('div', null, frame(url), h('a', { href: url, target: '_blank', rel: 'noopener' }, t('Open the PDF in a new tab')));
   // Your own pages and forms are drawn by this app, so they need no sandbox; an uploaded file never gets this site's rights
-  else if (q.type === 'embed') body = h('div', null, frame(embedUrl(url) || url, /^\/[pf]\//.test(link) ? null : link.startsWith('/') ? 'allow-scripts allow-forms' : 'allow-scripts allow-same-origin allow-forms allow-popups'), h('p.openlink', null, h('a', { href: url, target: '_blank', rel: 'noopener' }, t('Open in a new tab'))));
+  else if (q.type === 'embed') body = h('div', null, frame(embedUrl(url) || url, /^\/[pfc]\//.test(link) ? null : link.startsWith('/') ? 'allow-scripts allow-forms' : 'allow-scripts allow-same-origin allow-forms allow-popups'), h('p.openlink', null, h('a', { href: url, target: '_blank', rel: 'noopener' }, t('Open in a new tab'))));
   return body && h(`div.q.block${['medium', 'small'].includes(q.size) ? '.' + q.size : ''}`, { 'data-name': q.name }, q.label ? h('h3', null, heading) : ctx.label, h('div.control', null, body));
 }
 
 /** ctx: { data, client, files, token, label?, builder?, change(name, value), upload(q, fileList), removeFile(q, id) } */
 export function field(q, ctx) {
   if (!Object.hasOwn(INPUTS, q.type)) return block(q, ctx);
-  const id = 'q-' + q.name, { data } = ctx, v = data[q.name], group = ['radio', 'checkbox', 'rating'].includes(q.type);
+  const id = 'q-' + q.name, { data } = ctx, v = data[q.name], group = ['radio', 'checkbox', 'rating', 'matrix', 'rank'].includes(q.type);
   const desc = [q.help && id + '-help', id + '-err'].filter(Boolean).join(' ');
   const set = value => ctx.change?.(q.name, value);
   const attrs = { id, name: q.name, 'aria-describedby': desc, 'aria-required': q.required ? 'true' : null, placeholder: q.placeholder || null };
   let control;
 
-  if (group) {
-    const scale = q.type === 'rating', options = scale ? Array.from({ length: Math.min(10, q.max ?? 5) }, (_, i) => String(i + 1)) : q.options ?? [];
+  if (q.type === 'matrix') {
+    const got = new Set(v ?? []), columns = q.columns ?? [], pick = (row, at) => { for (const c of columns) got.delete(`${row}: ${c}`); got.add(at); set([...got]); };
+    control = h('table.gridq', null, h('thead', null, h('tr', null, h('td'), columns.map(c => h('th', { scope: 'col' }, c)))),
+      h('tbody', null, (q.options ?? []).map((row, i) => h('tr', null, h('th', { scope: 'row' }, row), columns.map(c => { const at = `${row}: ${c}`; return h('td', null, h('label', null, h('input', { type: 'radio', name: `${q.name}-${i}`, checked: got.has(at), 'aria-label': at, 'aria-describedby': desc, onchange: () => pick(row, at) }), h('span', { 'aria-hidden': 'true' }, c))); })))));
+  } else if (q.type === 'rank') {
+    let order = [...v ?? [], ...(q.options ?? []).filter(o => !v?.includes(o))], from = null, set1 = v?.length > 0;
+    control = h('div.rankq');
+    const put = (a, b, focus) => { order.splice(b, 0, ...order.splice(a, 1)); set1 = true; set([...order]); draw(); const li = focus && control.querySelectorAll('li')[b]; if (li) (li.querySelector(`button:not([disabled])${focus}`) ?? li.querySelector('button:not([disabled])')).focus(); };
+    const draw = () => control.replaceChildren(h('ol', null, order.map((o, i) => h('li', { draggable: 'true', ondragstart: e => { from = i; e.dataTransfer.setData('text/plain', o); }, ondragover: e => from !== null && e.preventDefault(), ondrop: e => { if (from === null) return; e.preventDefault(); e.stopPropagation(); put(from, i); from = null; } },
+      h('b', null, set1 ? i + 1 : ''), h('span', null, o), h('button.clear', { type: 'button', disabled: i === 0, 'aria-label': `${t('Move up')}: ${o}`, onclick: () => put(i, i - 1, ':first-of-type') }, t('Up')), h('button.clear', { type: 'button', disabled: i === order.length - 1, 'aria-label': `${t('Move down')}: ${o}`, onclick: () => put(i, i + 1, ':last-of-type') }, t('Down'))))),
+      set1 ? '' : h('button.btn', { type: 'button', onclick: () => put(0, 0) }, t('This order is right')));
+    draw();
+  } else if (group) {
+    const scale = q.type === 'rating', options = scale ? Array.from({ length: Math.max(1, Math.min(10, q.max ?? 5) - (q.min === 0 ? 0 : 1) + 1) }, (_, i) => String(i + (q.min === 0 ? 0 : 1))) : q.options ?? [];
     const type = q.type === 'checkbox' ? 'checkbox' : 'radio';
     const other = !scale && options.includes('Other') && h('input.other', {
       type: 'text', value: data[otherKey(q.name)] ?? '', placeholder: t('Please describe'), 'aria-label': `${q.label}: ${t('Please describe')}`, oninput: e => ctx.change?.(otherKey(q.name), e.target.value) });
@@ -175,7 +190,7 @@ export function field(q, ctx) {
       options.map(o => h('label.choice', null, h('input', { type, name: q.name, value: o, checked: type === 'checkbox' ? Array.isArray(v) && v.includes(o) : v === o,
         'aria-describedby': desc, onchange: () => { set(type === 'checkbox' ? picked() : picked()[0] ?? ''); sync(); } }), h('span', null, o))),
       other,
-      type === 'radio' && !q.required && h('button.clear', { type: 'button', onclick: () => { control.querySelectorAll('input:checked').forEach(i => { i.checked = false; }); set(''); sync(); } }, t('Clear answer')));
+      type === 'radio' && !q.required && h('button.clear', { type: 'button', onclick: () => { control.querySelectorAll('input:checked').forEach(i => { i.checked = false; }); set(''); sync(); } }, t('Clear answer')), scale && (q.low || q.high) && h('p.ends', null, h('span', null, q.low), h('span', null, q.high)));
     sync();
   } else if (q.type === 'textarea') {
     const grow = e => { e.style.height = 'auto'; e.style.height = e.scrollHeight + 2 + 'px'; };
@@ -195,9 +210,9 @@ export function field(q, ctx) {
     control = h('div', null, h('div.drop', { ondragover: e => e.preventDefault(), ondrop: e => { e.preventDefault(); ctx.upload?.(q, e.dataTransfer.files); } },
       h('input', { ...attrs, type: 'file', multiple: true, onchange: e => { ctx.upload?.(q, e.target.files); e.target.value = ''; } }), h('span', null, t('or drop files here'))), list);
   } else {
-    const type = q.type === 'text' ? 'text' : q.type;
-    control = h('input', { ...attrs, type, min: q.min, max: q.max, step: type === 'number' ? 'any' : null, maxlength: type === 'number' ? null : 2000,
-      autocomplete: { email: 'email', tel: 'tel', url: 'url' }[type] ?? null, value: v ?? '', oninput: e => set(e.target.value) });
+    const type = q.type === 'sign' ? 'text' : q.type;
+    control = h(q.type === 'sign' ? 'input.sign' : 'input', { ...attrs, placeholder: q.placeholder || (q.type === 'sign' ? t('Type your full name to sign') : null), type, min: q.min, max: q.max, step: type === 'number' ? 'any' : null, maxlength: type === 'number' ? null : 2000,
+      autocomplete: { email: 'email', tel: 'tel', url: 'url', sign: 'name' }[q.type] ?? null, value: v ?? '', oninput: e => set(e.target.value) });
   }
 
   const label = [ctx.label ?? fill(q.label, data, ctx.client), q.required && h('span.req', null, t(' Required'))];

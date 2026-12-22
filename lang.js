@@ -24,6 +24,7 @@ const WORDS = {
   'Link copied': ['Enlace copiado', 'Lien copié'],
   'Copy this link': ['Copia este enlace', 'Copiez ce lien'],
   'Link': ['Enlace', 'Lien'], 'Close': ['Cerrar', 'Fermer'],
+  '{questions} questions. {required} required, so skip anything that does not apply.': ['{questions} preguntas. {required} obligatorias, así que omite lo que no corresponda.', '{questions} questions. {required} obligatoires : passez ce qui ne vous concerne pas.'],
   '{sections} sections and {questions} questions. {required} required, so skip anything that does not apply.': ['{sections} secciones y {questions} preguntas. {required} obligatorias, así que omite lo que no corresponda.', '{sections} sections et {questions} questions. {required} obligatoires : passez ce qui ne vous concerne pas.'],
   'Every answer saves as you type.': ['Cada respuesta se guarda mientras escribes.', 'Chaque réponse est enregistrée pendant la saisie.'],
   'You get a private link, so you can stop and come back on any device.': ['Recibes un enlace privado para parar y volver desde cualquier dispositivo.', 'Vous recevez un lien privé pour vous arrêter et revenir sur tout appareil.'],
@@ -89,5 +90,7 @@ const WORDS = {
   'Watch the video to the end to finish this lesson.': ['Mira el vídeo hasta el final para terminar esta lección.', "Regardez la vidéo jusqu'au bout pour terminer cette leçon."], '1 question': ['1 pregunta', '1 question'], '{n} questions': ['{n} preguntas', '{n} questions'], 'Still to finish': ['Falta por terminar', 'Reste à terminer'],
   'Past forms': ['Formularios anteriores', 'Formulaires passés'], 'Open to you': ['Disponibles para ti', 'Disponibles pour vous'], 'See my answers': ['Ver mis respuestas', 'Voir mes réponses'], 'Survey': ['Encuesta', 'Enquête'], 'Visual onboard': ['Incorporación visual', 'Intégration visuelle'],
   'Folders': ['Carpetas', 'Dossiers'], '1 visual onboard': ['1 incorporación visual', '1 intégration visuelle'], '{n} visual onboards': ['{n} incorporaciones visuales', '{n} intégrations visuelles'], '{n} finished': ['{n} terminados', '{n} terminés'],
+  'Answer every row.': ['Responde en todas las filas.', 'Répondez à chaque ligne.'], 'Up': ['Subir', 'Monter'], 'Down': ['Bajar', 'Descendre'], 'Move up': ['Subir', 'Monter'], 'Move down': ['Bajar', 'Descendre'], 'This order is right': ['Este orden es correcto', 'Cet ordre est correct'], 'Type your full name to sign': ['Escribe tu nombre completo para firmar', 'Saisissez votre nom complet pour signer'],
+  'Finish this lesson first.': ['Termina primero esta lección.', 'Terminez d’abord cette leçon.'], 'Locked': ['Bloqueada', 'Verrouillée'],
   'Welcome, {name}': ['Hola, {name}', 'Bonjour, {name}'],
 };

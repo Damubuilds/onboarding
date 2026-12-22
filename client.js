@@ -13,6 +13,8 @@ const base = `/api/r/${key}`, store = `onboarding:${key}`;
 let S; // everything the server knows about this response
 let at = 0; // index among the open sections; equal to their number on the review page
 const steps = () => openSections(S.def, S.data), course = () => isCourse(S.def), open = () => EDITABLE.includes(S.status) || editing;
+/** With "one after another" on, a lesson opens once the ones before it are done. */
+const nextUp = () => S.def.course?.inOrder && course() && open() && !editing ? steps().findIndex(s => !S.done.includes(s.id)) : -1, locked = i => nextUp() >= 0 && i > nextUp();
 let wrong = {}; // answers the server found wrong, until they are changed: the right ones are never sent here
 const watched = new Set(), check = q => checkAnswer(q, S.data) || wrong[q.name] || '';
 let pending = {}, timer, saving, retry = 2000, saveLabel;
@@ -48,7 +50,7 @@ async function start() {
         catch (x) { err.textContent = x.message; btn.disabled = false; }
       } },
       h('ul.facts', { style: 'margin-top:0' },
-        f.questions > 0 && h('li', null, t('{sections} sections and {questions} questions. {required} required, so skip anything that does not apply.', { ...f, sections: f.sections.length })),
+        f.questions > 0 && h('li', null, t(f.sections.length > 1 ? '{sections} sections and {questions} questions. {required} required, so skip anything that does not apply.' : '{questions} questions. {required} required, so skip anything that does not apply.', { ...f, sections: f.sections.length })),
         h('li', null, t(f.questions ? 'Every answer saves as you type.' : 'Your progress is saved after every lesson.')),
         (f.questions > 0 || !f.anonymous) && h('li', null, t(f.anonymous ? 'Your answers are anonymous.' : 'You get a private link, so you can stop and come back on any device.'))),
       !f.anonymous && [input(t('Your name'), 'name', 'text', 'name', true), input(t('Work email'), 'email', 'email', 'email', true), input(t('Company'), 'company', 'text', 'organization')],
@@ -126,7 +128,7 @@ async function messages() {
 let talk;
 function courseFrame(body, stage) {
   const d = S.def.design, c = S.def.course ?? {}, list = steps(), lessons = list.map(lessonOf), cover = coverOf(c, lessons);
-  const o = { cover, done: S.done, at, open: i => go(i), after: !watchOnly(S.def) && h('button.also', { type: 'button', 'aria-current': at === list.length ? 'step' : null, onclick: () => go(list.length) }, t(open() ? 'Review and submit' : 'Your answers')) };
+  const o = { cover, done: S.done, at, locked, open: i => go(i), after: !watchOnly(S.def) && h('button.also', { type: 'button', 'aria-current': at === list.length ? 'step' : null, onclick: () => go(list.length) }, t(open() ? 'Review and submit' : 'Your answers')) };
   const ask = () => h('div', null, thread(S.messages, d.brand), composer(async text => { await api('POST', `${base}/message`, { text: list[at] ? `${list[at].title}: ${text}` : text }); S.messages = (await api('GET', base)).messages; talk.pick('ask'); }));
   saveLabel = h('span.save', { role: 'status' }, open() ? t(Object.keys(pending).length ? 'Saving' : 'Saved') : '');
   talk = tabs({ description: S.def.description, course: c, lessons }, o, ask);
@@ -144,6 +146,7 @@ function frame(content, stage) {
 
 async function go(i, focusName) {
   const only = watchOnly(S.def);
+  if (locked(i)) { i = nextUp(); toast(t('Finish this lesson first.')); }
   at = Math.max(0, Math.min(i, steps().length - (only && open() ? 1 : 0)));
   history.replaceState(null, '', (editing ? '#edit' : '#') + (at + 1));
   at < steps().length ? section(focusName) : only ? finished() : open() ? review() : status();
@@ -219,7 +222,7 @@ function section(problem) {
       for (const x of (await api('POST', `${base}/check`, { section: s.id })).wrong) wrong[x.name] = x.message;
       bad = wrongOnes();
     }
-    if (bad.length) { nodes.get(bad[0].name).querySelector('input, select, textarea').focus(); return toast(t(bad.length === 1 ? 'One answer needs another look.' : '{n} answers need another look.', { n: bad.length }), true); }
+    if (bad.length) { nodes.get(bad[0].name).querySelector('input, select, textarea, button')?.focus(); return toast(t(bad.length === 1 ? 'One answer needs another look.' : '{n} answers need another look.', { n: bad.length }), true); }
     if (open() && !S.done.includes(s.id)) S.done.push(s.id);
     last && open() && watchOnly(S.def) ? finish() : go(at + 1);
   }) }, rest.length > 0 && h('div.card', null, lead && asks && isInput(rest[0]) && h('header.asks', null, h('h2', null, t('Questions about this lesson')), s.questions.some(q => q.checked) && h('p.help', null, t('Your answers are checked before you go on.'))), rest.map(draw)),

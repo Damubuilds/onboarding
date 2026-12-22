@@ -1,5 +1,5 @@
 // The client's own area: sign in, forms, payments, files and details.
-import { h, api, toast, theme, size, when, fileUrl } from './ui.js';
+import { h, api, toast, theme, size, when, fileUrl, trying } from './ui.js';
 import { thread, composer, content } from './messages.js';
 import { STATUS, EDITABLE } from './rules.js';
 import { headerBar, footerBar, brand } from './parts.js';
@@ -16,11 +16,12 @@ const title = text => h('header', null, h('h1', { tabindex: -1 }, text));
 function render(actions, ...body) {
   const p = C.parts;
   app.replaceChildren(...[p.header && headerBar(p.header), (!p.header || actions) && h('div.top', null, !p.header && h('div.brand', null, brand(C.def.design)), h('span.grow'), actions), h('main', null, h('div.page', null, body)), p.footer && footerBar(p.footer)].filter(Boolean));
-  app.querySelector('h1')?.focus({ preventScroll: true });
+  if (!trying) app.querySelector('h1')?.focus({ preventScroll: true }); // the builder keeps the cursor while you type
 }
 function form(heading, fields, label, send, ...more) {
+  const lead = C.def.signIn && h('p.lead', { style: 'margin:-20px 0 30px;white-space:pre-line' }, C.def.signIn);
   const err = h('p.err', { role: 'alert' });
-  render(null, title(heading), h('form.card.q', { onsubmit: async e => {
+  render(null, title(heading), lead, h('form.card.q', { onsubmit: async e => {
     e.preventDefault();
     const b = e.target.querySelector('.primary'); b.disabled = true; err.textContent = '';
     try { await send(Object.fromEntries(new FormData(e.target))); } catch (x) { err.textContent = x.message; } finally { b.disabled = false; }
@@ -69,11 +70,13 @@ async function home() {
   onhashchange = draw; draw();
 }
 
-try {
+async function start() { try {
   C = await api('GET', '/api/portal/config' + query);
   setLang(C.language); document.documentElement.lang = lang();
   theme(document.documentElement, C.def.design);
   document.title = C.def.design.brand;
   const token = /^#set=([\w-]+)/.exec(location.hash)?.[1];
   token ? choose(token) : await home();
-} catch (e) { app.replaceChildren(h('main', null, h('div.page', null, h('h1', null, e.message), h('div.go', null, h('button.btn.primary', { type: 'button', onclick: () => location.reload() }, t('Try again')))))); }
+} catch (e) { app.replaceChildren(h('main', null, h('div.page', null, h('h1', null, e.message), h('div.go', null, h('button.btn.primary', { type: 'button', onclick: () => location.reload() }, t('Try again')))))); } }
+if (trying) window.tryAgain = start; // called after every change in the Portal Builder
+await start();

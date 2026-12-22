@@ -4,13 +4,18 @@ import { t } from './lang.js';
 export const INPUTS = {
   text: 'Short answer', textarea: 'Long answer', email: 'Email', tel: 'Phone', url: 'Web link', number: 'Number',
   radio: 'Single choice', checkbox: 'Multiple choice', select: 'Dropdown', rating: 'Rating', slider: 'Slider',
-  date: 'Date', time: 'Time', file: 'File upload',
+  date: 'Date', time: 'Time', file: 'File upload', matrix: 'Grid', rank: 'Ranking', sign: 'Signature',
 };
 export const BLOCKS = { group: 'Question group', note: 'Text block', banner: 'Banner', image: 'Image', video: 'Video', audio: 'Audio', pdf: 'PDF', embed: 'Web page', html: 'Embed code', widget: 'Saved widget' };
 /** What you can build and send. A visual onboard (video modules) is stored as 'guide'. */
 export const TYPES = { form: 'Form', survey: 'Survey', guide: 'Visual onboard' };
 export const WIDGETS = { youtube: 'YouTube video', vimeo: 'Vimeo video', mp4: 'Video file (MP4)', mp3: 'Audio file (MP3)', spotify: 'Spotify', soundcloud: 'SoundCloud', pdf: 'PDF', calendar: 'Calendar or booking page', map: 'Map', iframe: 'Any web page', html: 'HTML, CSS and JavaScript' };
 export const CHOICES = ['radio', 'checkbox', 'select'];
+/** Every type that needs a list of options. In a grid they are the rows, and each answer is kept as "row: column". */
+export const LISTS = [...CHOICES, 'matrix', 'rank'];
+const cells = q => q.options.map(o => (q.columns ?? []).map(c => `${o}: ${c}`));
+/** The answers a rule can choose from, if they are known. */
+export const valuesOf = q => CHOICES.includes(q.type) ? q.options : q.type === 'matrix' ? cells(q).flat() : null;
 export const isInput = q => Object.hasOwn(INPUTS, q.type);
 /** Guides, and forms that use the course look. */
 export const isCourse = def => def.design?.look === 'course';
@@ -83,6 +88,8 @@ export function fill(text, data = {}, client = {}) {
 /** Cleans an untrusted answer down to what the question allows. */
 export function clean(q, v) {
   if (q.type === 'checkbox') return Array.isArray(v) ? q.options.filter(o => v.includes(o)) : [];
+  if (q.type === 'matrix') return Array.isArray(v) ? cells(q).map(row => row.find(x => v.includes(x))).filter(Boolean) : [];
+  if (q.type === 'rank') return Array.isArray(v) ? [...new Set(v)].filter(x => q.options.includes(x)) : [];
   if (q.type === 'radio' || q.type === 'select') return q.options.includes(v) ? v : '';
   return v == null || typeof v === 'object' ? '' : String(v).slice(0, 20000);
 }
@@ -93,11 +100,12 @@ export function checkAnswer(q, data) {
   const v = data[q.name];
   if (!answered(v)) return q.required ? t('This one is required.') : '';
   if (graded(q)) { const given = [].concat(v); if (given.length !== q.correct.length || !q.correct.every(x => given.includes(x))) return t('Not the right answer yet. Go through the lesson again, then try once more.'); }
+  if (q.type === 'matrix' && q.required && v.length < q.options.length) return t('Answer every row.');
   if (q.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())) return t('Enter an email like name@example.com.');
   if (q.type === 'tel' && (v.match(/\d/g) ?? []).length < 7) return t('Enter a full phone number.');
   if (q.type === 'url' && !isLink(v)) return t('Enter a full link starting with https://');
   if (['number', 'slider', 'rating'].includes(q.type)) {
-    const n = Number(v), { min, max } = q.type === 'rating' ? { min: 1, max: q.max ?? 5 } : q;
+    const n = Number(v), { min, max } = q.type === 'rating' ? { min: q.min ?? 1, max: q.max ?? 5 } : q;
     if (!Number.isFinite(n)) return t('Enter a number.');
     if (min != null && n < min) return t('Enter {n} or more.', { n: min });
     if (max != null && n > max) return t('Enter {n} or less.', { n: max });
@@ -119,6 +127,7 @@ export function answerText(q, data, files = []) {
   const v = data[q.name];
   if (!answered(v)) return '';
   if (q.type === 'file') return v.map(id => files.find(f => f.id === id)?.name ?? 'Removed file').join(', ');
+  if (q.type === 'rank') return v.map((x, i) => `${i + 1}. ${x}`).join(', ');
   const other = data[otherKey(q.name)];
   const label = o => o === 'Other' && other ? `Other: ${other}` : o;
   return Array.isArray(v) ? v.map(label).join(', ') : label(String(v));
@@ -140,36 +149,43 @@ export function answers(def, data, files, client) {
 }
 
 /** Reasons a form cannot be published yet. */
-export function checkDef(def) {
-  const out = [], seen = new Map();
+export const checkDef = def => issuesOf(def).map(x => x.text);
+/** The same, with the section and question each one is about. */
+export function issuesOf(def) {
+  const list = [], seen = new Map(); let section, question;
+  const out = { push: text => list.push({ text, section, question }) };
   const condition = (c, at) => {
     for (const r of rulesOf(c)) {
       const parent = seen.get(r.name), op = r.op ?? 'is';
       if (!parent || !isInput(parent)) out.push(`${at} depends on a question that does not come before it.`);
       else if (!Object.hasOwn(OPS, op)) out.push(`${at} has a rule that cannot be checked.`);
-      else if (['is', 'not'].includes(op) && CHOICES.includes(parent.type) && !parent.options.includes(r.value)) out.push(`${at} depends on an answer that no longer exists.`);
+      else if (['is', 'not'].includes(op) && valuesOf(parent) && !valuesOf(parent).includes(r.value)) out.push(`${at} depends on an answer that no longer exists.`);
       else if (['gt', 'lt'].includes(op) && !Number.isFinite(Number(r.value))) out.push(`${at} compares with something that is not a number.`);
     }
   };
   if (!def.title?.trim()) out.push('The form needs a title.');
   if (!isCourse(def) && watchOnly(def)) out.push('Add at least one question.');
   if (isCourse(def)) for (const s of def.sections) {
+    section = s.id;
     if (!s.questions.length) out.push(`"${s.title}" is empty. Add a video, picture, text or question.`);
     for (const q of s.questions) if (['video', 'image', 'audio', 'pdf', 'embed'].includes(q.type) && !q.url?.trim()) out.push(`The ${BLOCKS[q.type].toLowerCase()} in "${s.title}" has no link or file yet.`);
   }
+  section = undefined;
   if (def.finish?.payAmount && !(Number(def.finish.payAmount) > 0)) out.push('The payment amount must be a number above zero.');
   const ids = def.sections.map(s => s.id);
   if (new Set(ids).size !== ids.length) out.push('Two sections share the same id.');
   for (const s of def.sections) {
+    section = s.id; question = undefined;
     if (!s.title?.trim()) out.push('Every section needs a title.');
     condition(s.showIf, `Section "${s.title}"`);
     for (const q of s.questions) {
-      const at = `"${q.label || q.name}" in ${s.title}`;
+      const at = `"${q.label || q.name}" in ${s.title}`; question = q.name;
       if (!isInput(q) && !Object.hasOwn(BLOCKS, q.type)) out.push(`${at} has an unknown type.`);
       if (isInput(q) && !q.label?.trim()) out.push(`A question in ${s.title} has no text.`);
       if (!/^[a-z]\w*$/i.test(q.name ?? '') || q.name.endsWith('__other') || q.name in {}) out.push(`${at} has an invalid field name.`);
       if (seen.has(q.name)) out.push(`${at} reuses the field name "${q.name}", so answers would overwrite each other.`);
-      if (CHOICES.includes(q.type) && !(Array.isArray(q.options) && q.options.length)) out.push(`${at} needs options.`);
+      if (LISTS.includes(q.type) && !(Array.isArray(q.options) && q.options.length)) out.push(`${at} needs options.`);
+      else if (q.type === 'matrix' && !q.columns?.length) out.push(`${at} needs columns.`);
       else if (graded(q) && !q.correct.every(x => q.options.includes(x))) out.push(`The right answer of ${at} is not one of its options.`);
       else if (graded(q) && q.type !== 'checkbox' && q.correct.length > 1) out.push(`${at} lets people pick one option, so it can have only one right answer.`);
       if (q.type === 'widget' && !q.widget) out.push(`A saved widget in ${s.title} has not been chosen.`);
@@ -177,5 +193,5 @@ export function checkDef(def) {
       seen.set(q.name, q);
     }
   }
-  return out;
+  return list;
 }

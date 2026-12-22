@@ -1,5 +1,5 @@
 // Content blocks: what each one can be set to, and the pages a client portal has. Shared by the server and every builder.
-import { BLOCKS, isInput } from './rules.js';
+import { BLOCKS, isInput, isCourse } from './rules.js';
 
 const SIZE = { options: { '': 'Full width', medium: 'Medium', small: 'Small' } }, HEAD = ['label', 'Heading'], LINK = { placeholder: 'https:// or /f/form-name, /c/visual-onboard-name or /p/page-name' };
 /** [key, label, options] for every setting of a block. upload: also offer a file picker for that key. */
@@ -18,6 +18,7 @@ export const FIELDS = {
   widget: [HEAD, ['widget', 'Saved widget', { from: 'widgets', number: true, hint: 'Make and edit these under Widgets.' }]],
   form: [HEAD, ['text', 'Text', { rows: 2 }], ['slug', 'Form', { from: 'forms' }], ['buttonLabel', 'Button text', { placeholder: 'Start' }], ['inside', 'Show the form right here instead of a button', { type: 'checkbox' }]],
   contact: [HEAD, ['text', 'Text', { rows: 2 }]],
+  rating: [['low', 'Words at the low end'], ['high', 'Words at the high end']], matrix: [['columns', 'Columns', { list: true }]],
 };
 const { group, ...CONTENT } = BLOCKS; // eslint-disable-line no-unused-vars
 export { CONTENT };
@@ -49,4 +50,21 @@ export function applySettings(def, settings) {
 }
 /** The cover that was set, or the picture of the first lesson that has one. */
 export const coverOf = (course, lessons) => course?.cover || lessons.find(x => x.thumb)?.thumb || '';
+/** What the start page of a form shows. */
+export const startPage = def => { const qs = def.sections.flatMap(s => s.questions); return { title: def.title, description: def.description, design: def.design, blocks: def.startBlocks ?? [], course: def.course ?? {},
+  sections: isCourse(def) ? def.sections.map(lessonOf) : def.sections.filter(s => s.questions.some(isInput)).map(s => ({ title: s.title })), questions: qs.filter(isInput).length, required: qs.filter(q => q.required).length }; };
+/** Typed or pasted text as questions: one per line, options under it starting with - or *, a group heading with #, a * at the end makes it required. */
+export function questionsFrom(text) {
+  const out = [];
+  for (const raw of String(text).split('\n')) {
+    const line = raw.trim(), option = /^[-*•]\s+(.+)/.exec(line)?.[1], last = out.at(-1);
+    if (!line) continue;
+    if (option && last && last.type !== 'group') { (last.options ??= []).push(option); last.type = /all that apply|select all|choose any|several/i.test(last.label) ? 'checkbox' : 'radio'; continue; }
+    if (line.startsWith('#')) { out.push({ type: 'group', label: line.replace(/^#+\s*/, '') }); continue; }
+    const required = /\s*\*$/.test(line), label = line.replace(/^\d+[.)]\s*/, '').replace(/\s*\*$/, '');
+    out.push({ type: /e-?mail/i.test(label) ? 'email' : /\bphone\b/i.test(label) ? 'tel' : /\b(website|url|link)\b/i.test(label) ? 'url' : /\bdate\b/i.test(label) ? 'date' : /^(describe|tell|explain|why|how do|what do)/i.test(label) ? 'textarea' : 'text', label, ...(required && { required }) });
+  }
+  for (const q of out) if (q.options) q.options = [...new Set(q.options)];
+  return out;
+}
 export const widgetsIn = blocks => (blocks ?? []).filter(b => b?.type === 'widget').map(b => b.widget);

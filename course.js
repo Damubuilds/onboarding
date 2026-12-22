@@ -19,15 +19,15 @@ const css = url => url ? `background-image:url("${url.replace(/["\\]/g, encodeUR
 const thumb = (url, badge) => h('span.thumbnail', { style: css(safeUrl(url)) }, badge && h('b', null, badge));
 
 /** The accordion of modules. open(i) starts a lesson; without it the list only shows what is inside. */
-export function lessonList(lessons, { cover, done = [], at = -1, open, after } = {}) {
+export function lessonList(lessons, { cover, done = [], at = -1, open, after, locked } = {}) {
   const groups = modules(lessons);
   return h('div.lessons', null, groups.map((m, n) => {
     const got = m.items.filter(s => done.includes(s.id)).length;
     return h('details', { open: groups.length < 4 || (at < 0 ? n === 0 : m.items.some(s => s.i === at)) },
       h('summary', null, thumb(m.items[0].thumb || cover, groups.length > 1 && `M${n + 1}`), h('span', null, h('strong', null, m.name || t(noun(lessons))), h('small', null, [open ? t('{done}/{n} complete', { done: got, n: m.items.length }) : lessonsText(m.items.length, asks(lessons)), length(sum(m.items))].filter(Boolean).join(' · ')), open && h('i.meter', { 'aria-hidden': 'true' }, h('i', { style: `width:${got / m.items.length * 100}%` })))),
       h('ol', null, m.items.map(s => {
-        const ok = done.includes(s.id), body = [h(`span.mark${ok ? '.ok' : ''}`, { 'aria-hidden': 'true' }, ok ? '✓' : s.kind === 'Video' ? '▶' : s.i + 1), h('span', null, s.title, h('small', null, [ok && t('Done'), t(s.kind), askText(s), length(s.minutes)].filter(Boolean).join(' · ')))];
-        return h('li', null, open ? h('button', { type: 'button', 'aria-current': s.i === at ? 'step' : null, onclick: () => open(s.i) }, body) : h('div', null, body));
+        const ok = done.includes(s.id), body = [h(`span.mark${ok ? '.ok' : ''}`, { 'aria-hidden': 'true' }, ok ? '✓' : s.kind === 'Video' ? '▶' : s.i + 1), h('span', null, s.title, h('small', null, [ok && t('Done'), locked?.(s.i) && t('Locked'), t(s.kind), askText(s), length(s.minutes)].filter(Boolean).join(' · ')))];
+        return h('li', null, open ? h('button', { type: 'button', disabled: locked?.(s.i), 'aria-current': s.i === at ? 'step' : null, onclick: () => open(s.i) }, body) : h('div', null, body));
       })));
   }), after);
 }
