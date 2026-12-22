@@ -1,5 +1,5 @@
-import { h, api, toast, copy, dialog, field, theme, when, safeUrl } from './ui.js';
-import { groupOf, isInput, isCourse, watchOnly, answered, hiddenNames, openSections, checkAnswer, answers, letter, fill, EDITABLE, STATUS } from './rules.js';
+import { h, api, toast, copy, dialog, field, theme, when, safeUrl, crumbs } from './ui.js';
+import { groupOf, isInput, isCourse, watchOnly, answered, hiddenNames, openSections, checkAnswer, answers, letter, fill, zoneName, EDITABLE, STATUS } from './rules.js';
 import { links, headerBar, footerBar, brand as logo } from './parts.js';
 import { t, setLang, lang } from './lang.js';
 import { API, page, key as keyOf } from './site.js';
@@ -12,6 +12,10 @@ const kind = location.pathname.split('/').at(-2), key = keyOf();
 const base = `/api/r/${key}`, store = `onboarding:${key}`;
 let S; // everything the server knows about this response
 let at = 0; // index among the open sections; equal to their number on the review page
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone; // a booking time is the client's own
+/** Set by the portal when this was opened from its library, so the trail leads back there. */
+const from = (() => { try { const x = JSON.parse(sessionStorage.getItem('library')); return x?.key === key ? x : null; } catch { return null; } })();
+const trail = (...here) => crumbs([...(from ? [[t('Library'), from.href + from.list], ...(from.folder ? from.folder.split('/') : []).map((x, i, a) => [x, `${from.href}in/${from.list}/${encodeURIComponent(a.slice(0, i + 1).join('/'))}`])] : []), ...here]);
 const steps = () => openSections(S.def, S.data), course = () => isCourse(S.def), open = () => EDITABLE.includes(S.status) || editing;
 /** With "one after another" on, a lesson opens once the ones before it are done. */
 const nextUp = () => S.def.course?.inOrder && course() && open() && !editing ? steps().findIndex(s => !S.done.includes(s.id)) : -1, locked = i => nextUp() >= 0 && i > nextUp();
@@ -43,6 +47,7 @@ async function start() {
   const err = h('p.err', { role: 'alert' });
   const input = (label, name, type, autocomplete, required) => h('div.q', null, h('label', { for: name }, label, required && h('span.req', null, t(' Required'))), h('input', { id: name, name, type, autocomplete, required }));
   const look = isCourse(f), blocks = f.blocks.length > 0 && h('div.blocks', null, content(f.blocks, { widgets: parts.widgets })), top = !parts.header && h('div.top', null, brand(f.design), h('span.grow'), headLinks(f.design));
+  const minutes = f.sections.reduce((a, s) => a + s.minutes, 0);
   const form = h('form.card.q', { onsubmit: async e => {
         e.preventDefault();
         const btn = e.target.querySelector('.primary'); btn.disabled = true; err.textContent = '';
@@ -51,6 +56,7 @@ async function start() {
       } },
       h('ul.facts', { style: 'margin-top:0' },
         f.questions > 0 && h('li', null, t(f.sections.length > 1 ? '{sections} sections and {questions} questions. {required} required, so skip anything that does not apply.' : '{questions} questions. {required} required, so skip anything that does not apply.', { ...f, sections: f.sections.length })),
+        minutes > 0 && h('li', null, t('Takes about {time}.', { time: length(minutes) })),
         h('li', null, t(f.questions ? 'Every answer saves as you type.' : 'Your progress is saved after every lesson.')),
         (f.questions > 0 || !f.anonymous) && h('li', null, t(f.anonymous ? 'Your answers are anonymous.' : 'You get a private link, so you can stop and come back on any device.'))),
       !f.anonymous && [input(t('Your name'), 'name', 'text', 'name', true), input(t('Work email'), 'email', 'email', 'email', true), input(t('Company'), 'company', 'text', 'organization')],
@@ -59,10 +65,10 @@ async function start() {
         if (!email.reportValidity()) return;
         try { await api('POST', `/api/f/${key}/resume`, { email: email.value }); toast(t('If you already started, your link is on its way to that email.')); } catch (x) { toast(x.message, true); }
       } }, t('Email me my existing link')), h('button.btn.primary', null, t('Start'))));
-  if (!look) return render(top, h('main', null, h('div.page', null, pageTitle(f.title, f.description), blocks, form, footer(f.design))));
-  const minutes = f.sections.reduce((a, s) => a + s.minutes, 0), image = coverOf(f.course, f.sections);
+  const image = coverOf(f.course, f.sections);
+  if (!look) return render(top, h('main', null, h('div.page', null, trail([f.title]), image ? [hero({ title: f.title, label: labelOf(f.course), meta: [countText(f.sections), length(minutes)].filter(Boolean).join(' · '), image, slim: true }), f.description && h('p.lead', { style: 'margin:0 0 24px' }, f.description)] : pageTitle(f.title, f.description, labelOf(f.course)), blocks, form, f.sections.length > 1 && lessonsPanel(f.sections, { cover: image }), footer(f.design))));
   const go = () => { const name = document.getElementById('name'); if (name) { form.scrollIntoView({ block: 'center' }); name.focus({ preventScroll: true }); } else form.requestSubmit(); };
-  render(top, layout([hero({ title: f.title, label: labelOf(f.course), meta: [countText(f.sections), length(minutes), f.course.host].filter(Boolean).join(' · '), image, play: go, playLabel: t('Start') }), blocks, form, tabs({ ...f, lessons: f.sections }, { cover: image }), footer(f.design)],
+  render(top, layout([trail([f.title]), hero({ title: f.title, label: labelOf(f.course), meta: [countText(f.sections), length(minutes), f.course.host].filter(Boolean).join(' · '), image, play: go, playLabel: t('Start') }), blocks, form, tabs({ ...f, lessons: f.sections }, { cover: image }), footer(f.design)],
     [glance(f.course, f.sections), lessonsPanel(f.sections, { cover: image })]));
 }
 
@@ -126,6 +132,7 @@ async function messages() {
 }
 /** The course look: the player or a title picture, progress, the lesson, then the tabs. */
 let talk;
+const place = () => trail([S.def.title, () => go(0)], [steps()[at]?.title ?? t(watchOnly(S.def) ? 'Finished' : open() ? 'Review and submit' : 'Your answers')]);
 function courseFrame(body, stage) {
   const d = S.def.design, c = S.def.course ?? {}, list = steps(), lessons = list.map(lessonOf), cover = coverOf(c, lessons);
   const o = { cover, done: S.done, at, locked, open: i => go(i), after: !watchOnly(S.def) && h('button.also', { type: 'button', 'aria-current': at === list.length ? 'step' : null, onclick: () => go(list.length) }, t(open() ? 'Review and submit' : 'Your answers')) };
@@ -133,7 +140,7 @@ function courseFrame(body, stage) {
   saveLabel = h('span.save', { role: 'status' }, open() ? t(Object.keys(pending).length ? 'Saving' : 'Saved') : '');
   talk = tabs({ description: S.def.description, course: c, lessons }, o, ask);
   render(h('div.top', null, brand(d), h('span.grow'), headLinks(d), saveLabel, h('button.btn', { type: 'button', onclick: () => { talk.pick('ask'); talk.scrollIntoView({ block: 'center' }); talk.querySelector('textarea').focus({ preventScroll: true }); } }, t('Message us')), h('button.btn.copy', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, t('Copy my link'))),
-    layout([stage, strip(list.filter(s => S.done.includes(s.id)).length, list.length, lessons), body, talk, footer(d)], [lessonsPanel(lessons, o), glance(c, lessons)]));
+    layout([place(), stage, strip(list.filter(s => S.done.includes(s.id)).length, list.length, lessons), body, talk, footer(d)], [lessonsPanel(lessons, o), glance(c, lessons)]));
 }
 function frame(content, stage) {
   if (course()) return courseFrame(content, stage);
@@ -141,7 +148,7 @@ function frame(content, stage) {
   saveLabel = h('span.save', { role: 'status' }, t(Object.keys(pending).length ? 'Saving' : 'Saved'));
   const menu = h('button.btn.menu', { type: 'button', 'aria-controls': 'sections', 'aria-expanded': 'false', onclick: () => menu.setAttribute('aria-expanded', side.classList.toggle('open')) }, t('Sections'));
   render(h('div.top', null, menu, brand(d), headLinks(d), progress(), saveLabel, h('button.btn.copy', { type: 'button', onclick: act(messages) }, t('Message us')), h('button.btn.copy', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, t('Copy my link'))),
-    h('div.shell', null, side, h('main', null, content, footer(d))));
+    h('div.shell', null, side, h('main', null, h('div.page', null, place()), content, footer(d))));
 }
 
 async function go(i, focusName) {
@@ -192,7 +199,7 @@ function section(problem) {
   };
   const mustWatch = q => q.mustWatch && open() && !S.done.includes(s.id) && !watched.has(q.name) && !!nodes.get(q.name)?.querySelector('video');
   const draw = q => {
-    const node = field(q, ctx);
+    const node = field(q.name === S.def.finish.bookTime ? { ...q, help: [q.help, t('Your own time, {zone}.', { zone: zoneName(zone) })].filter(Boolean).join(' ') } : q, ctx);
     if (!node) return null;
     if (q.type !== 'group' && groupOf(s, s.questions.indexOf(q))) node.classList.add('ingroup');
     nodes.set(q.name, node);
@@ -253,7 +260,7 @@ function review() {
     submit.disabled = true; submit.textContent = t('Submitting');
     try {
       if (!await save()) throw new Error(t('Your latest answers have not saved yet. Check your connection and try again.'));
-      await api('POST', `${base}/submit`);
+      await api('POST', `${base}/submit`, { zone });
       await load(); status(); scrollTo(0, 0); app.querySelector('h1').focus();
     } catch (e) { toast(e.message, true); if (e.status === 422) { for (const x of e.errors ?? []) wrong[x.name] = x.message; S.done = (await api('GET', base)).done; review(); } else { submit.disabled = false; submit.textContent = label; } }
   } }, label);
@@ -268,7 +275,7 @@ function review() {
 async function finish() {
   const left = steps().findIndex(s => !S.done.includes(s.id));
   if (left >= 0) { toast(t('One more lesson to finish first.')); return go(left); }
-  try { if (!await save()) return; await api('POST', `${base}/submit`); await load(); go(steps().length); } catch (e) { toast(e.message, true); }
+  try { if (!await save()) return; await api('POST', `${base}/submit`, { zone }); await load(); go(steps().length); } catch (e) { toast(e.message, true); }
 }
 function finished() {
   const f = S.def.finish;
@@ -289,7 +296,7 @@ function status() {
   const account = h('form', { onsubmit: async e => { e.preventDefault(); try { await api('POST', `${base}/account`, Object.fromEntries(new FormData(e.target))); location.href = page('portal'); } catch (x) { toast(x.message, true); } } },
     h('p', { style: 'margin-bottom:14px' }, t('Set a password to see all your forms and payments in one place.')), h('div.q', null, h('label', { for: 'newpw' }, t('New password')), h('p.help', null, t('At least 10 characters')), h('input', { id: 'newpw', name: 'password', type: 'password', autocomplete: 'new-password', minlength: 10, required: true })), h('div.go', null, h('button.btn.primary', null, t('Create a login'))));
   render(h('div.top', null, brand(d), h('span.grow'), headLinks(d), h('button.btn.copy', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, t('Copy my link'))),
-    h('main', null, h('div.page', null, pageTitle(f.title, f.message), course() && h('div.go.noprint', { style: 'margin-bottom:20px' }, h('button.btn', { type: 'button', onclick: () => go(0) }, t('Watch again'))), f.blocks?.length > 0 && h('div.blocks.noprint', null, content(f.blocks, { data: S.data, client: S.client, widgets: parts.widgets })),
+    h('main', null, h('div.page', null, trail([S.def.title, course() && (() => go(0))], [t('Your answers')]), pageTitle(f.title, f.message), course() && h('div.go.noprint', { style: 'margin-bottom:20px' }, h('button.btn', { type: 'button', onclick: () => go(0) }, t('Watch again'))), f.blocks?.length > 0 && h('div.blocks.noprint', null, content(f.blocks, { data: S.data, client: S.client, widgets: parts.widgets })),
       h('section.card.noprint', null, h('h2', null, t('Where things stand')), S.submitted && h('p', null, t('Submitted {when}', { when: when(S.submitted) })),
         h('ol.track-status', null, order.map((s, i) => h(`li${i < now || S.status === 'complete' ? '.done' : i === now ? '.now' : ''}`, { 'aria-current': i === now ? 'step' : null }, t(STATUS[s]))))),
       pay && h('section.card.noprint', null, h('h2', null, payLabel), S.due && h('p.due', null, t('Amount due: {amount}', { amount: S.due.text })), f.payInfo && h('p.notetext', null, f.payInfo),

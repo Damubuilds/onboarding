@@ -1,6 +1,7 @@
 // The course look: a player on top, lessons by module beside it, tabs below. Used by guides and by any form with this look.
-import { h, rich, safeUrl } from './ui.js';
+import { h, rich, safeUrl, crumbs, when } from './ui.js';
 import { t } from './lang.js';
+import { TYPES, STATUS } from './rules.js';
 
 export const length = m => { m = Math.round(Number(m) || 0); return !m ? '' : m < 60 ? t('{n} min', { n: m }) : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
 const sum = list => list.reduce((a, s) => a + (Number(s.minutes) || 0), 0);
@@ -23,7 +24,7 @@ export function lessonList(lessons, { cover, done = [], at = -1, open, after, lo
   const groups = modules(lessons);
   return h('div.lessons', null, groups.map((m, n) => {
     const got = m.items.filter(s => done.includes(s.id)).length;
-    return h('details', { open: groups.length < 4 || (at < 0 ? n === 0 : m.items.some(s => s.i === at)) },
+    return h(groups.length > 1 || m.name ? 'details' : 'details.plain', { open: groups.length < 4 || (at < 0 ? n === 0 : m.items.some(s => s.i === at)) },
       h('summary', null, thumb(m.items[0].thumb || cover, groups.length > 1 && `M${n + 1}`), h('span', null, h('strong', null, m.name || t(noun(lessons))), h('small', null, [open ? t('{done}/{n} complete', { done: got, n: m.items.length }) : lessonsText(m.items.length, asks(lessons)), length(sum(m.items))].filter(Boolean).join(' · ')), open && h('i.meter', { 'aria-hidden': 'true' }, h('i', { style: `width:${got / m.items.length * 100}%` })))),
       h('ol', null, m.items.map(s => {
         const ok = done.includes(s.id), body = [h(`span.mark${ok ? '.ok' : ''}`, { 'aria-hidden': 'true' }, ok ? '✓' : s.kind === 'Video' ? '▶' : s.i + 1), h('span', null, s.title, h('small', null, [ok && t('Done'), locked?.(s.i) && t('Locked'), t(s.kind), askText(s), length(s.minutes)].filter(Boolean).join(' · ')))];
@@ -45,8 +46,8 @@ export const labelOf = c => [c.topic, c.level].filter(Boolean).join(' · ');
 export const strip = (done, n, lessons = []) => { const pct = n ? Math.round(done / n * 100) : 0; return h('div.strip', null, h('div', null, h('span', null, t(asks(lessons) ? '{done} of {n} sections complete' : '{done} of {n} lessons complete', { done, n })), h('b', null, pct + '%')), h('i.meter', { 'aria-hidden': 'true' }, h('i', { style: `width:${pct}%` }))); };
 
 const lines = text => String(text ?? '').split('\n').map(x => x.trim()).filter(Boolean);
-function overview({ description, course: c, lessons }) {
-  const learn = lines(c.learn), before = lines(c.before), tiles = [[noun(lessons), lessons.length], ['Modules', modules(lessons).length], ['Length', length(sum(lessons))], ['Level', c.level]].filter(x => x[1]);
+function overview({ description, course: c, lessons, questions }) {
+  const learn = lines(c.learn), before = lines(c.before), tiles = [[noun(lessons), lessons.length], ['Modules', modules(lessons).length > 1 && modules(lessons).length], ['Questions', questions], ['Length', length(sum(lessons))], ['Level', c.level]].filter(x => x[1]);
   return h('div.stackd', null, description && h('p.about', null, rich(description)), h('dl.tiles', null, tiles.map(([k, v]) => h('div', null, h('dt', null, t(k)), h('dd', null, v)))),
     learn.length > 0 && h('div', null, h('h3', null, t('What you will be able to do')), h('ul.ticks', null, learn.map(x => h('li', null, x)))), before.length > 0 && h('div', null, h('h3', null, t('Before you start')), h('ul.ticks.dots', null, before.map(x => h('li', null, x)))));
 }
@@ -68,20 +69,32 @@ export function tabs(d, list, ask) {
 }
 export const layout = (main, side) => h('div.course', null, h('main', null, main), h('aside', { 'aria-label': t('Lessons') }, side));
 
-/** The catalogue in the portal: folders inside folders, search, filter by topic or progress, start or go on. */
-export function catalogue(guides, act) {
+const started = g => g.token && g.status !== 'invited', going = g => started(g) && !g.finished;
+const actText = g => t(g.finished ? g.questions ? 'See my answers' : 'Watch again' : started(g) ? 'Continue' : 'Start');
+const facts = g => [g.course.host, countText(g.sections), g.questions > 0 && t(g.questions === 1 ? '1 question' : '{n} questions', { n: g.questions }), length(g.minutes)].filter(Boolean).join(' · ');
+const state = g => g.finished ? `${t(STATUS[g.status])}, ${when(g.submitted ?? g.updated)}` : started(g) ? t('Last opened {when}', { when: when(g.updated) }) : '';
+/** Every form, survey and visual onboard a client may open: folders inside folders, search, filters, progress. act: { start(item), link(item) } */
+export function catalogue(items, act, at = '') {
   const q = h('input', { type: 'search', placeholder: t('Search'), 'aria-label': t('Search') }), chips = h('div.chips'), dirs = h('div.dirs'), grid = h('div.guides', { 'aria-live': 'polite' });
-  const going = g => g.token && !g.finished, topics = [...new Set(guides.map(g => g.topic).filter(Boolean))], filters = { all: ['All', () => true], going: ['In progress', going], done: ['Finished', g => g.finished], ...Object.fromEntries(topics.map(x => ['t:' + x, [x, g => g.topic === x]])) }; let on = 'all';
-  let at = ''; const within = (g, dir) => !dir || g.folder === dir || g.folder?.startsWith(dir + '/'), go = dir => { at = dir; draw(); };
+  const filters = { all: ['All', () => true], todo: ['Not started', g => !started(g)], going: ['In progress', going], done: ['Finished', g => g.finished] }; let on = 'all';
+  const pick = (label, all, list) => h('select', { 'aria-label': t(label), onchange: () => draw() }, h('option', { value: '' }, t(all)), list.map(([v, text]) => h('option', { value: v }, text)));
+  const kinds = Object.keys(TYPES).filter(k => items.some(g => g.kind === k)), topics = [...new Set(items.map(g => g.course.topic).filter(Boolean))].sort(), kind = pick('Type', 'All types', kinds.map(k => [k, t(TYPES[k])])), topic = pick('Topic', 'All topics', topics.map(x => [x, x]));
+  const within = (g, dir) => !dir || g.folder === dir || g.folder?.startsWith(dir + '/'), go = dir => { at = dir; draw(); };
   const draw = () => {
-    const found = q.value.trim() || on !== 'all', path = at ? at.split('/') : [], inside = [...new Set(guides.filter(g => within(g, at) && g.folder && g.folder !== at).map(g => g.folder.split('/').slice(0, path.length + 1).join('/')))].sort();
-    dirs.replaceChildren(...[at && h('nav.crumbs', { 'aria-label': t('Folders') }, h('button.clear', { type: 'button', onclick: () => go('') }, t('All')), path.map((x, i) => [' / ', h('button.clear', { type: 'button', 'aria-current': i === path.length - 1 ? 'true' : null, onclick: () => go(path.slice(0, i + 1).join('/')) }, x)])),
-      !found && inside.length > 0 && h('div.dirgrid', null, inside.map(x => { const list = guides.filter(g => within(g, x)), ok = list.filter(g => g.finished).length; return h('button.dir', { type: 'button', onclick: () => go(x) }, h('strong', null, x.split('/').at(-1)), h('small', null, [t(list.length === 1 ? '1 visual onboard' : '{n} visual onboards', { n: list.length }), ok > 0 && t('{n} finished', { n: ok })].filter(Boolean).join(' · '))); }))].filter(Boolean));
-    chips.replaceChildren(...Object.entries(filters).filter(([k, [, test]]) => k === on || guides.some(test)).map(([k, [label]]) => h('button.chip', { type: 'button', 'aria-pressed': String(k === on), onclick: () => { on = k; draw(); } }, t(label))));
-    const rows = guides.filter(filters[on][1]).filter(g => found ? within(g, at) : (g.folder ?? '') === at).filter(g => `${g.title} ${g.topic} ${g.description} ${g.host}`.toLowerCase().includes(q.value.trim().toLowerCase()));
-    grid.replaceChildren(...rows.length ? rows.map(g => h('article.guide', null, h('div.cover', { style: css(safeUrl(g.cover)) }, labelOf(g) && h('span.badge', null, labelOf(g)), g.finished && h('span.badge.ok', null, t('Finished'))), h('div.gbody', null, h('h3', null, g.title), g.description && h('p.muted', null, g.description),
-      h('p.gmeta', null, [g.host, lessonsText(g.total), length(g.minutes)].filter(Boolean).join(' · ')), g.token && strip(g.done, g.total), h('button.btn.primary', { type: 'button', onclick: () => act(g) }, t(g.finished ? 'Watch again' : g.token ? 'Continue' : 'Start'))))) : inside.length && !found ? [] : [h('p.notetext', null, t('Nothing matches.'))]);
+    const found = q.value.trim() || on !== 'all' || kind.value || topic.value, path = at ? at.split('/') : [], inside = [...new Set(items.filter(g => within(g, at) && g.folder && g.folder !== at).map(g => g.folder.split('/').slice(0, path.length + 1).join('/')))].sort();
+    dirs.replaceChildren(...[at && crumbs([[t('Library'), () => go('')], ...path.map((x, i) => [x, () => go(path.slice(0, i + 1).join('/'))])]),
+      !found && inside.length > 0 && h('div.dirgrid', null, inside.map(x => { const list = items.filter(g => within(g, x)), ok = list.filter(g => g.finished).length; return h('button.dir', { type: 'button', onclick: () => go(x) }, h('strong', null, x.split('/').at(-1)), h('small', null, [t(list.length === 1 ? '1 item' : '{n} items', { n: list.length }), ok > 0 && t('{n} finished', { n: ok })].filter(Boolean).join(' · '))); }))].filter(Boolean));
+    chips.replaceChildren(...Object.entries(filters).filter(([k, [, test]]) => k === on || items.some(test)).map(([k, [label]]) => h('button.chip', { type: 'button', 'aria-pressed': String(k === on), onclick: () => { on = k; draw(); } }, t(label))));
+    const rows = items.filter(filters[on][1]).filter(g => (!kind.value || g.kind === kind.value) && (!topic.value || g.course.topic === topic.value)).filter(g => found ? within(g, at) : (g.folder ?? '') === at).filter(g => `${g.title} ${g.course.topic ?? ''} ${g.description} ${g.course.host ?? ''}`.toLowerCase().includes(q.value.trim().toLowerCase()));
+    grid.replaceChildren(...rows.length ? rows.map(g => h('article.guide', null, h('a.cover', { href: act.link(g), tabindex: -1, 'aria-hidden': 'true', style: css(safeUrl(g.cover)) }, h('span.badge', null, t(TYPES[g.kind])), g.finished && h('span.badge.ok', null, t('Finished'))), h('div.gbody', null, h('h3', null, h('a', { href: act.link(g) }, g.title)), g.description && h('p.muted', null, g.description),
+      h('p.gmeta', null, [labelOf(g.course), facts(g)].filter(Boolean).join(' · ')), started(g) && strip(g.done.length, g.sections.length, g.sections), state(g) && h('p.gmeta', null, state(g)), h('div.row', null, h('button.btn.primary', { type: 'button', onclick: () => act.start(g) }, actText(g)), h('a.btn', { href: act.link(g), 'aria-label': `${t('Details')}: ${g.title}` }, t('Details')))))) : inside.length && !found ? [] : [h('p.notetext', null, t('Nothing matches.'))]);
   };
   q.addEventListener('input', draw); draw();
-  return h('div.catalogue', null, guides.length > 3 && q, guides.length > 1 && chips, dirs, grid);
+  const bar = [items.length > 3 && q, kinds.length > 1 && kind, topics.length > 1 && topic].filter(Boolean);
+  return h('div.catalogue', null, bar.length > 0 && h('div.catbar', null, bar), items.length > 1 && chips, dirs, grid);
 }
+/** One item of the library on a page of its own. */
+export const itemPage = (g, act) => [
+  hero({ title: g.title, label: [t(TYPES[g.kind]), labelOf(g.course)].filter(Boolean).join(' · '), meta: facts(g), image: g.cover }),
+  h('section.cpanel.itemgo', null, started(g) && strip(g.done.length, g.sections.length, g.sections), h('div.go', null, h('button.btn.primary', { type: 'button', onclick: () => act.start(g) }, actText(g)), h('span.muted', null, state(g) || (g.anonymous ? t('Your answers are anonymous.') : g.required > 0 && t('{n} required', { n: g.required }))))),
+  tabs({ ...g, lessons: g.sections }, { cover: g.cover, done: g.done ?? [] })];

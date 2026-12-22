@@ -1,6 +1,6 @@
 // Stands in for the server inside a builder's preview, so the real client pages run on unsaved work and nothing is stored or sent.
 import { problems, graded, isInput, clean, publicDef, watchOnly } from './rules.js';
-import { startPage, portalPages } from './blocks.js';
+import { startPage, portalPages, pageParts } from './blocks.js';
 
 const copy = x => JSON.parse(JSON.stringify(x));
 const stop = (text, status = 400) => { throw Object.assign(new Error(text), { status }); };
@@ -36,14 +36,21 @@ export const tryPortal = state => async (method, url, body) => {
   if (url.startsWith('/api/portal/config')) return copy({ def: { design: def.design, signIn: def.signIn }, ...look, canEmail: true, register: true, support: '' });
   if (url.startsWith('/api/portal/me') && method === 'GET') {
     if (signedOut) stop('Sign in first.', 401);
-    const guides = forms.filter(x => x.kind === 'guide'), rest = forms.filter(x => x.kind !== 'guide'), row = (x, i) => ({ survey: x.kind === 'survey', token: 'try', title: x.title, status: i ? 'submitted' : 'draft', done: i ? x.sections : 1, total: x.sections, updated: ago(i + 1), submitted: i ? ago(i + 1) : null });
+    const item = (x, i) => ({ kind: x.kind ?? 'form', title: x.title, description: '', course: {}, folder: x.folder ?? '', cover: x.cover ?? '', questions: 1, required: 0, minutes: 0, sections: Array.from({ length: x.sections || 1 }, (_, n) => ({ id: 's' + n, title: `Part ${n + 1}`, module: '', minutes: 0, kind: 'Questions', thumb: '' })),
+      ...(i % 3 === 2 ? { slug: 'try' } : { token: 'try' + i, status: i % 3 ? 'submitted' : 'draft', finished: i % 3 === 1, done: i % 3 ? Array.from({ length: x.sections || 1 }, (_, n) => 's' + n) : ['s0'], updated: ago(i + 1), submitted: i % 3 ? ago(i + 1) : null }) });
     return copy({ name: 'Ada Example', email: 'ada@example.com', company: 'Example Company', phone: '', portal: { title: def.title, welcome: def.welcome, pages: portalPages(def), widgets: look.parts.widgets },
-      guides: (guides.length ? guides : [{ title: 'Your first visual onboard', sections: 4 }]).map((x, i) => ({ slug: 'try', title: x.title, description: '', folder: x.folder ?? '', cover: x.cover, total: x.sections, minutes: 0, done: 0, finished: false })),
-      forms: (rest.length ? rest : [{ title: 'Your first form', sections: 3 }]).slice(0, 2).map(row), open: rest.slice(2, 5).map(x => ({ slug: 'try', title: x.title })),
-      messages: [{ kind: 'agency', text: 'Welcome! Write to us here at any time.', at: ago(2) }], payments: [{ amount: '$250.00', status: 'paid', at: ago(3) }], files: [{ id: 0, name: 'logo.png', size: 48000, token: 'try' }] });
+      library: (forms.length ? forms.slice(0, 12) : [{ title: 'Your first form', sections: 3 }, { kind: 'guide', title: 'Your first visual onboard', sections: 4 }]).map(item),
+      messages: [{ kind: 'agency', text: 'Welcome! Write to us here at any time.', at: ago(2) }], menu: [], payments: [{ amount: '$250.00', status: 'paid', at: ago(3) }], files: [{ id: 0, name: 'logo.png', size: 48000, token: 'try' }] });
   }
   if (url.endsWith('/logout') || url.endsWith('/login')) return {};
   return stop('This is a preview. In the real portal this works for your client.');
+};
+/** state(): { p, design, look, visitor } as they are at that moment. */
+export const tryPage = state => async (method, url) => {
+  const { p, design, look, visitor } = state(), { blocks = [], ...meta } = p.meta;
+  if (!url.startsWith('/api/p/')) stop('This is a preview, so nothing is sent.');
+  if (visitor && meta.who === 'clients') stop('This page is for clients. Sign in to see it.', 401);
+  return copy({ title: p.title || 'Untitled page', css: p.css, js: p.js, meta, blocks, parts: pageParts(p.html), client: !visitor, design, language: look.language, ...look.parts });
 };
 /** What a header, footer and widgets look like to the client pages. */
 export const lookOf = (design, find, widgets, language) => ({ parts: { header: find('header', design.header) ?? null, footer: find('footer', design.footer_id) ?? null, widgets }, language: design.language || language || 'en' });

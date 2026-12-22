@@ -21,6 +21,10 @@ export function h(tag, props, ...kids) {
   return el;
 }
 
+/** Where you are: [name, address or function] from the top down; the last one is this page. */
+export const crumbs = list => { list = list.filter(Boolean); return list.length > 1 && h('nav.crumbs', { 'aria-label': t('You are here') }, list.map(([name, to], i) => i === list.length - 1 ? name instanceof Node ? name : h('span', { 'aria-current': 'page' }, name)
+  : typeof to === 'function' ? h('button', { type: 'button', onclick: to }, name) : to ? h('a', { href: to }, name) : h('span', null, name))); };
+
 const kept = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const keep = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* private mode: signed in for this visit only */ } };
 /** Your sign-in, sent by the page itself. The admin's and a client's are kept apart. */
@@ -92,7 +96,7 @@ export function when(iso) {
 
 export const FONTS = ['Inter', 'Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Poppins', 'Raleway', 'Work Sans', 'Source Serif 4', 'Rajdhani'];
 /** White or near-black, whichever reads best on this colour. */
-function textOn(hex) {
+export function textOn(hex) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= 4.5 ? '#fff' : '#161616';
 }

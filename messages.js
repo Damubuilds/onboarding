@@ -1,5 +1,5 @@
 // Messages between a client and the agency, drawn the same on the form, in the portal and on pages.
-import { h, api, toast, when, field } from './ui.js';
+import { h, api, toast, when, field, textOn } from './ui.js';
 import { t } from './lang.js';
 import { page } from './site.js';
 
@@ -32,6 +32,19 @@ export function contactForm(q) {
 }
 /** Any content block of a page, a portal, or the start and end of a form. */
 export const content = (list, ctx) => (list ?? []).map(q => q.type === 'contact' ? h('div.q.block', null, contactForm(q)) : q.type === 'form' ? formBlock(q) : field(q, { data: {}, client: {}, ...ctx }));
+const FILL = { tint: ['color-mix(in srgb, var(--primary) 9%, #fff)', '#1b1b1a'], main: ['var(--primary)', 'var(--on-primary)'], dark: ['#1b1b1a', '#fff'] };
+/** The blocks of a custom page: each its own band across the screen, two half-width ones side by side. */
+export function bands(list, ctx) {
+  const out = []; let beside = null;
+  for (const b of list ?? []) {
+    const [el] = content([b], ctx); if (!el) continue;
+    if (beside && b.half) { beside.append(el); beside = null; continue; }
+    const own = /^#[0-9a-f]{6}$/i.test(b.fillColour ?? '') ? b.fillColour : '#f4f4f2', [back, ink] = (b.fill === 'own' ? [own, textOn(own)] : FILL[b.fill]) ?? [], inner = h(b.half ? 'div.bandin.pair' : 'div.bandin', null, el);
+    out.push(h(`section.band${b.wide === 'full' ? '.full' : ''}${['none', 'large'].includes(b.space) ? '.' + b.space : ''}${back ? '.fill' : ''}${b.fill === 'tint' ? '.tint' : ''}`, { style: back && `--band:${back};--ink:${ink};--muted:color-mix(in srgb,${ink} 78%,${back})` }, inner));
+    beside = b.half ? inner : null;
+  }
+  return out;
+}
 /** A link to one of your forms, or the form itself. */
 export const formBlock = q => q.slug && h('div.q.block', null, q.label && h('h3', null, q.label), q.text && h('p.notetext', { style: 'margin-bottom:14px' }, q.text),
   q.inside ? h('iframe', { src: page('f', q.slug), title: q.label || t('Form'), style: 'height:900px' }) : h('a.btn.primary', { href: page('f', q.slug) }, q.buttonLabel || t('Start')));

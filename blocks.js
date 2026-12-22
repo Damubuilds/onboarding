@@ -23,12 +23,22 @@ export const FIELDS = {
 const { group, ...CONTENT } = BLOCKS; // eslint-disable-line no-unused-vars
 export { CONTENT };
 /** Parts of a portal that show the signed-in client their own things. */
-export const PLACES = { forms: 'Their forms', guides: 'Visual onboards, with their progress', messages: 'Messages with you', payments: 'Their payments', files: 'Their files', profile: 'Their details and password' };
+export const PLACES = { library: 'Library: forms, surveys and visual onboards', forms: 'Library, forms and surveys only', guides: 'Library, visual onboards only', messages: 'Messages with you', payments: 'Their payments', files: 'Their files', profile: 'Their details and password' };
 export const PORTAL_BLOCKS = { ...PLACES, ...CONTENT, form: 'Link to a form' };
 export const PAGE_BLOCKS = { ...CONTENT, form: 'Form', contact: 'Message form' };
 
+const COLOURS = { '': 'None', tint: 'Light shade of your main colour', main: 'Your main colour', dark: 'Dark', own: 'The colour below' };
+/** How a block of a custom page sits on the screen. */
+export const PLACING = [['half', 'Half width, beside the next block', { type: 'checkbox' }], ['wide', 'Width', { options: { '': 'Content width', full: 'Whole screen' } }], ['space', 'Space above and below', { options: { '': 'Normal', none: 'None', large: 'Large' } }], ['fill', 'Background', { options: COLOURS }], ['fillColour', 'Own background colour', { type: 'color' }]];
+/** [[widget 3]] and [[form name]] split a page, so those run outside its sandbox. */
+export function pageParts(html) {
+  const bits = html.split(/\[\[\s*(widget|form)\s+([\w-]+)\s*\]\]/), out = [];
+  for (let i = 0; i < bits.length; i += 3) { if (bits[i].trim()) out.push({ kind: 'html', html: bits[i] }); if (bits[i + 1]) out.push({ kind: bits[i + 1], id: bits[i + 2] }); }
+  return out;
+}
+
 export const LOOKS = { '': 'Simple, light', course: 'Visual onboard: dark, with a player and lesson list' };
-const START_PAGES = [['home', 'Home', ['forms', 'files']], ['guides', 'Visual onboarding', ['guides']], ['messages', 'Messages', ['messages']], ['payments', 'Payments', ['payments']], ['details', 'My details', ['profile']]];
+const START_PAGES = [['home', 'Library', ['library', 'files']], ['messages', 'Messages', ['messages']], ['payments', 'Payments', ['payments']], ['details', 'My details', ['profile']]];
 /** The pages of a portal. Portals saved before there were pages become one page with what they showed. */
 export const portalPages = def => def.pages?.length ? def.pages
   : def.show ? [{ id: 'home', title: 'Home', blocks: [...def.show, 'messages'].map(type => ({ type })).concat((def.widgets ?? []).map(widget => ({ type: 'widget', widget }))) }]
@@ -50,9 +60,11 @@ export function applySettings(def, settings) {
 }
 /** The cover that was set, or the picture of the first lesson that has one. */
 export const coverOf = (course, lessons) => course?.cover || lessons.find(x => x.thumb)?.thumb || '';
+/** What clients see listed: the lessons of a visual onboard, or the sections of a form that ask something. */
+export const sectionsOf = def => isCourse(def) ? def.sections.map(lessonOf) : def.sections.filter(s => s.questions.some(isInput)).map(s => ({ ...lessonOf(s), kind: 'Questions' }));
 /** What the start page of a form shows. */
 export const startPage = def => { const qs = def.sections.flatMap(s => s.questions); return { title: def.title, description: def.description, design: def.design, blocks: def.startBlocks ?? [], course: def.course ?? {},
-  sections: isCourse(def) ? def.sections.map(lessonOf) : def.sections.filter(s => s.questions.some(isInput)).map(s => ({ title: s.title })), questions: qs.filter(isInput).length, required: qs.filter(q => q.required).length }; };
+  sections: sectionsOf(def), questions: qs.filter(isInput).length, required: qs.filter(q => q.required).length }; };
 /** Typed or pasted text as questions: one per line, options under it starting with - or *, a group heading with #, a * at the end makes it required. */
 export function questionsFrom(text) {
   const out = [];

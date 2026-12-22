@@ -34,6 +34,19 @@ export const STATUS = {
   changes: 'Changes requested', approved: 'Approved', complete: 'Complete',
 };
 export const EDITABLE = ['invited', 'draft', 'changes'];
+/** Where a contact came from. It is set once, when the contact is made. */
+export const SOURCES = { form: 'Form submitted', started: 'Form started', sent: 'Form sent', manual: 'Manually added', file: 'Uploaded from CSV or sheet', airtable: 'Imported from Airtable', portal: 'Client portal', message: 'Message form' };
+export const sourceOf = c => SOURCES[c.source] ?? 'Not recorded';
+
+/** A wall-clock time such as 2026-05-01T14:30 in a time zone, as a real moment. */
+export function momentIn(local, timeZone) {
+  const guess = new Date(local + 'Z'), ahead = at => new Date(at.toLocaleString('en-US', { timeZone }) + ' UTC') - at;
+  return new Date(guess - ahead(new Date(guess - ahead(guess)))).toISOString(); // twice, because the clocks may change in between
+}
+export const wallIn = (at, timeZone) => new Date(at).toLocaleString('sv-SE', { timeZone }).replace(' ', 'T').slice(0, 16);
+export const isZone = z => { try { return !!z && typeof z === 'string' && !!new Intl.DateTimeFormat('en', { timeZone: z }); } catch { return false; } };
+/** America/New_York reads as New York. */
+export const zoneName = z => z.split('/').pop().replaceAll('_', ' ');
 
 /** The sections one client was sent; null means all of them. */
 export const scope = (def, ids) => ids ? { ...def, sections: def.sections.filter(s => ids.includes(s.id)) } : def;

@@ -1,13 +1,13 @@
 // Builders for the reusable parts: headers, footers, widgets, client portals and custom pages.
 import { h, toast, copy, FONTS, theme } from './ui.js';
-import { LOOKS, FIELDS, PAGE_BLOCKS, PORTAL_BLOCKS, portalPages } from './blocks.js';
-import { content } from './messages.js';
+import { LOOKS, FIELDS, PAGE_BLOCKS, PORTAL_BLOCKS, PLACING, portalPages } from './blocks.js';
+import { bands } from './messages.js';
 import { WIDGETS } from './rules.js';
 import { LANGUAGES } from './lang.js';
 import { headerBar, footerBar, widgetBox, SLOTS, ITEMS, SOCIAL } from './parts.js';
-import { api, act, btn, f, check, options, pickFile, upload, show, empty, table, grid, publicUrl, settings, sure, folders, dragRow } from './admin.js';
+import { api, act, btn, f, check, options, pickFile, upload, show, empty, table, grid, publicUrl, settings, sure, folders, inFolder, dragRow, cards, layoutButton, cardList } from './admin.js';
 import { page, sandbox } from './site.js';
-import { tryPortal, lookOf } from './try.js';
+import { tryPortal, tryPage, lookOf } from './try.js';
 
 let binders = 0;
 /** Inputs tied to keys of obj; every change calls redraw. change(fn, key) can wrap each edit instead, for undo. */
@@ -36,10 +36,10 @@ function rowList(list, draw, redraw, label, make) {
 }
 let openBlock; // the one block whose settings show; the others are one line each
 /** Content you can add, order and edit. change(fn, key) runs an edit; without a key it was more than typing. */
-export function blockEditor(list, kinds, { widgets = [], forms = [] }, change) {
+export function blockEditor(list, kinds, { widgets = [], forms = [], placing }, change) {
   const box = h('div.stack'), from = { widgets: Object.fromEntries(widgets.map(w => [w.id, w.name])), forms: Object.fromEntries(forms.map(x => [x.slug, x.title])) }; let moving = null;
   const edit = fn => { change(fn); paint(); };
-  const fields = x => { const b = binder(x, null, change); return h('div.stack', null, (FIELDS[x.type] ?? [['label', 'Heading']]).map(([key, label, o = {}]) => [b(key, label, o.from ? { ...o, options: { '': 'Choose one', ...from[o.from] } } : o), o.upload && b.file(key, 'Upload a file', o.upload, paint)])); };
+  const fields = x => { const b = binder(x, null, change); return h('div.stack', null, [...(FIELDS[x.type] ?? [['label', 'Heading']]), ...(placing ?? [])].map(([key, label, o = {}]) => [b(key, label, o.from ? { ...o, options: { '': 'Choose one', ...from[o.from] } } : o), o.upload && b.file(key, 'Upload a file', o.upload, paint)])); };
   const paint = () => box.replaceChildren(...list.map((x, i) => h('div.rowitem', { ondragover: e => moving !== null && e.preventDefault(), ondrop: e => { if (moving === null) return; e.preventDefault(); e.stopPropagation(); const at = moving; moving = null; edit(() => list.splice(i, 0, ...list.splice(at, 1))); } },
     h('div.row', null, h('span.grip', { draggable: 'true', ondragstart: e => { moving = i; e.dataTransfer.setData('text/plain', 'block'); }, ondragend: () => { moving = null; } }, 'Drag'), h('button.blockname', { type: 'button', 'aria-expanded': String(x === openBlock), onclick: () => { openBlock = x === openBlock ? null : x; paint(); } }, h('strong', null, kinds[x.type] ?? x.type), x.label && h('small', null, x.label)), h('span.grow'),
       i > 0 && btn('Up', () => edit(() => list.splice(i - 1, 0, ...list.splice(i, 1))), '.small'), i < list.length - 1 && btn('Down', () => edit(() => list.splice(i + 1, 0, ...list.splice(i, 1))), '.small'), btn('Copy', () => edit(() => list.splice(i + 1, 0, structuredClone(x))), '.small'), btn('Remove', () => edit(() => list.splice(i, 1)), '.small')), x === openBlock && fields(x))),
@@ -62,6 +62,14 @@ addEventListener('hashchange', e => {
   sure('Leave without saving?', 'What you changed since the last save is lost.', 'Leave', () => { unsaved = null; location.hash = new URL(e.newURL).hash; });
 });
 
+/** Undo and redo for one editor. now() is all its work as text, open(work) draws that work again. */
+function undoable(now, open) {
+  let past = [], next = [], last, timer;
+  const note = () => { const x = now(); if (x !== last) { past.push(last); past = past.slice(-100); next = []; last = x; } };
+  const step = async (from, to) => { note(); if (!from.length) return toast('Nothing more to go back or forward to'); to.push(last); last = from.pop(); await open(JSON.parse(last)); };
+  return { start: () => (last = now()), later: () => { clearTimeout(timer); timer = setTimeout(note, 350); }, buttons: () => [btn('Undo', () => step(past, next)), btn('Redo', () => step(next, past))] };
+}
+
 /** List, editor and live preview for one kind of saved part. */
 function library({ kind, hash, title, noun, intro, fresh, thumb, editor }) {
   return async id => {
@@ -70,18 +78,17 @@ function library({ kind, hash, title, noun, intro, fresh, thumb, editor }) {
         btn('Duplicate', async () => { await api('POST', 'parts/' + kind, { name: x.name + ' copy', def: x.def }); await again(); }, '.small'),
         btn('Delete', () => sure(`Delete this ${noun}?`, `"${x.name}" disappears from every form and page that uses it.`, 'Delete for good', async () => { await api('DELETE', `parts/${kind}/${x.id}`); await again(); }), '.small.danger'))))) : h('div.panel', null, empty(all.length ? `Nothing in this folder.` : kind === 'portal' ? 'Clients see the standard portal at /portal. Make your own to change its pages and look.' : `No ${noun}s yet.`, h('a.btn.primary', { href: `#/${hash}/new` }, `New ${noun}`))));
       show(title, h('a.btn.primary', { href: `#/${hash}/new` }, `New ${noun}`), h('p.muted', { style: 'margin:-10px 0 20px' }, intro), fold.bar, list); fold.paint(); return fold.draw(); }
-    let past = [], next = [], last, saved, timer, name;
-    const now = () => JSON.stringify({ name: name.value, def: item.def }), note = () => { const x = now(); if (x !== last) { past.push(last); past = past.slice(-100); next = []; last = x; } };
-    const step = async (from, to) => { note(); if (!from.length) return toast('Nothing more to go back or forward to'); to.push(last); last = from.pop(); const x = JSON.parse(last); item.def = x.def; await open(x.name); };
+    let saved, name;
+    const now = () => JSON.stringify({ name: name.value, def: item.def }), undo = undoable(now, async x => { item.def = x.def; await open(x.name); });
     const save = async () => { const out = await api('POST', 'parts/' + kind, { id: item.id, name: name.value, def: item.def }); saved = now(); toast('Saved'); if (item.id) item.name = name.value; else location.hash = `#/${hash}/${out.id}`; };
     const open = async called => {
       name = h('input', { value: called, placeholder: `For example: Main ${noun}` });
-      const view = h('div.partview.live'), controls = h('div.panel.stack', null, f('Name', name, 'Only you see this.')), { draw, fields, side } = await editor(item, view), later = () => { clearTimeout(timer); timer = setTimeout(note, 350); };
+      const view = h('div.partview.live'), controls = h('div.panel.stack', null, f('Name', name, 'Only you see this.')), { draw, fields, side } = await editor(item, view);
       controls.append(...fields.flat(2).filter(Boolean));
-      show(item.id ? item.name : `New ${noun}`, [side?.(), h('a.btn', { href: '#/' + hash }, 'All ' + title.toLowerCase()), btn('Undo', () => step(past, next)), btn('Redo', () => step(next, past)), btn('Save', save, '.primary')], h(kind === 'portal' ? 'div.studio.big' : 'div.studio', { oninput: later, onchange: later, onclick: later, ondrop: later }, controls, h('section.panel', null, h('h2', null, 'Preview'), view)));
+      show({ title: item.id ? item.name : `New ${noun}`, trail: inFolder(kind, hash, item.folder) }, [side?.(), h('a.btn', { href: '#/' + hash }, 'All ' + title.toLowerCase()), undo.buttons(), btn('Save', save, '.primary')], h(kind === 'portal' ? 'div.studio.big' : 'div.studio', { oninput: undo.later, onchange: undo.later, onclick: undo.later, ondrop: undo.later }, controls, h('section.panel', null, h('h2', null, 'Preview'), view)));
       draw();
     };
-    await open(item.name); last = saved = now(); unsaved = () => now() !== saved;
+    await open(item.name); saved = undo.start(); unsaved = () => now() !== saved;
   };
 }
 
@@ -129,6 +136,7 @@ export const widgets = library({ kind: 'widget', hash: 'widgets', title: 'Widget
       side: () => item.id && btn('Copy page code', () => copy(`[[widget ${item.id}]]`)) };
   } });
 
+const flip = (label, on, fn) => h('button.btn.small', { type: 'button', 'aria-pressed': String(on), onclick: e => { const x = fn(); e.target.setAttribute('aria-pressed', String(x)); } }, label);
 let asPhone = false, signedOut = false; // how the portal preview is shown, kept while you undo
 export const portals = library({ kind: 'portal', hash: 'portals', title: 'Client portals', noun: 'portal', intro: 'The area where clients sign in. Give it as many pages as you like, each with their forms, messages, payments and files, and your own banners, videos, text and web pages. The first portal is used at /portal; each one also has its own link.',
   fresh: () => ({ title: 'Welcome, {name}', welcome: '', pages: portalPages({}), design: { brand: settings.agency, logo: settings.logo || '', primary: settings.primary || '#dc2626', background: '#f4f4f2', font: settings.font || 'Inter', width: 900 } }), thumb: x => h('p', { style: `border-left:6px solid ${/^#\w{6}$/.test(x.def.design?.primary) ? x.def.design.primary : '#dc2626'};padding-left:12px` }, x.def.title.replace('{name}', 'Ada')),
@@ -144,7 +152,6 @@ export const portals = library({ kind: 'portal', hash: 'portals', title: 'Client
     frame.addEventListener('load', () => frame.contentWindow.addEventListener('hashchange', follow));
     const refresh = () => { const w = frame.contentWindow; if (!w) return; if (w.tryAgain) { if (w.location.hash.slice(1) !== def.pages[at].id) w.history.replaceState(null, '', '#' + def.pages[at].id); w.tryAgain(); } else frame.src = `${page('portal', 'try')}&${Date.now()}#${def.pages[at].id}`; };
     const draw = () => { clearTimeout(timer); timer = setTimeout(refresh, frame.src ? 250 : 0); };
-    const flip = (label, on, fn) => h('button.btn.small', { type: 'button', 'aria-pressed': String(on), onclick: e => { const x = fn(); e.target.setAttribute('aria-pressed', String(x)); } }, label);
     view.classList.toggle('phone', asPhone); view.append(h('div.row', { style: 'padding:10px' }, flip('Phone size', asPhone, () => { asPhone = view.classList.toggle('phone'); return asPhone; }), flip('Sign-in page', signedOut, () => { signedOut = !signedOut; draw(); return signedOut; }), h('span.muted', null, 'An example client. Nothing is saved or sent.')), frame);
     const b = binder(def, draw), d = binder(def.design, draw), turn = to => () => { at = to; paint(); draw(); }, newId = () => 'p' + Date.now().toString(36);
     const paint = () => {
@@ -161,28 +168,71 @@ export const portals = library({ kind: 'portal', hash: 'portals', title: 'Client
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 // ── Custom pages ──────────────────────────────────────────────
+const SAMPLE = '[Replace: ', sample = what => `${SAMPLE}${what}]`, half = (label, text) => ({ type: 'note', label, text, half: true });
+const TEMPLATES = {
+  Welcome: ['A warm start for a new client: what happens next and how to reach you.', () => [{ type: 'banner', label: `Welcome to ${settings.agency || 'our agency'}`, text: sample('one sentence on what you will do together'), wide: 'full', space: 'none', height: 'tall', align: 'center' }, half('What happens first', sample('the first two or three steps')), half('What we need from you', sample('files, access or answers')), { type: 'video', label: 'A short hello', url: '' }, { type: 'contact', label: 'Questions? Write to us', fill: 'tint', space: 'large' }]],
+  'Services and prices': ['What you offer, what is included and what it costs, with a form to begin.', () => [{ type: 'banner', label: 'Services and prices', text: sample('who this is for'), wide: 'full', space: 'none' }, ...['First', 'Second', 'Third', 'Fourth'].map(x => half(`${x} service`, `${sample('what is included')}\n\n**${sample('price')}**`)), { type: 'form', label: 'Ready to start?', text: sample('what happens after they send it'), slug: '', fill: 'tint', space: 'large' }]],
+  Video: ['One video in the middle, a few words and the next step.', () => [{ type: 'banner', label: sample('the title of the video'), height: 'slim', align: 'center' }, { type: 'video', url: '', space: 'large' }, { type: 'note', label: 'What you will see', text: sample('two or three sentences') }, { type: 'form', label: 'Next step', slug: '', fill: 'tint' }]],
+  Contact: ['A message form that lands in your Inbox, with your address and hours beside it.', () => [{ type: 'banner', label: 'Contact us', text: sample('how fast you reply'), wide: 'full', space: 'none' }, { type: 'contact', label: 'Send a message', half: true, space: 'large' }, half('Visit or call', sample('address, phone and opening hours'))]],
+  Blank: ['An empty page with only its title.', () => []],
+};
+const safeColour = c => /^#[0-9a-f]{6}$/i.test(c ?? '') ? c : '#dc2626';
+const usable = x => x.version && !x.archived;
+/** A page as a small still picture: the real blocks, without players, frames or anything you can press. */
+function still(p, live) {
+  const inner = h('div', null, p.meta.showTitle && h('div.band', null, h('div.bandin', null, h('h1', null, p.title))), bands(p.meta.blocks, { widgets: live, builder: true })), view = h('div.pagethumb', { inert: true, 'aria-hidden': 'true' }, inner);
+  inner.querySelectorAll('iframe, video, audio').forEach(x => x.replaceWith(h('div.shot', null, x.tagName === 'VIDEO' ? 'Video' : 'Content')));
+  if (!inner.children.length) inner.append(h('p.placeholder', null, p.html.trim() ? 'Your own code' : 'Empty page'));
+  theme(view, { primary: p.meta.primary || settings.primary, background: p.meta.background || '#ffffff', font: settings.font, width: p.meta.width || 900 }); return view;
+}
+/** Runs go, but asks first when a page that will be public still has text from a template. */
+const checked = (p, go) => p.published && JSON.stringify([p.title, p.meta]).includes(SAMPLE) ? sure('Publish with sample text?', 'Some text on this page still says "[Replace: ...]". Visitors would see it.', 'Publish anyway', go) : go();
+const status = x => h(x.published ? 'span.tag.live' : 'span.tag', null, x.published ? 'Published' : 'Draft'), who = x => x.meta.who === 'clients' && h('span.tag', null, 'Clients only');
+let pageTab = 'Content', asVisitor = false;
 export async function pages(id) {
-  const all = await api('GET', 'pages'), p = id === 'new' ? { title: '', slug: '', html: '', css: '', js: '', meta: { blocks: [{ type: 'banner', label: 'Your heading' }] }, published: 0 } : all.find(x => x.id === Number(id));
-  if (!p) { const fold = await folders('pages', () => pages()), list = h('div'); fold.rows = all; fold.draw = () => list.replaceChildren(grid([['Page', x => h('a', { href: '#/pages/' + x.id }, x.title), x => x.title], ['Link', x => h('a', { href: page('p', x.slug), target: '_blank' }, '/p/' + x.slug)], ['Status', x => h(x.published ? 'span.tag.live' : 'span.tag', null, x.published ? 'Published' : 'Draft'), x => x.published], ['Folder', x => x.folder, x => x.folder], ['', x => h('div.row', null, btn('Copy link', () => copy(publicUrl('/p/' + x.slug)), '.small'), btn(x.published ? 'Unpublish' : 'Publish', async () => { await api('POST', 'pages', { ...x, published: !x.published }); toast(x.published ? 'Only your team can open it now' : 'Published'); await pages(); }, '.small'), btn('Duplicate', async () => { await api('POST', 'pages', { ...x, id: undefined, title: x.title + ' copy', slug: '', published: false }); await pages(); }, '.small'))]], fold.only(all), empty('No pages yet. Use one for a welcome note, a video, a price list or a contact form.', h('a.btn.primary', { href: '#/pages/new' }, 'New page')), fold.picked));
-    show('Custom Pages', h('a.btn.primary', { href: '#/pages/new' }, 'New page'), fold.bar, list); fold.paint(); return fold.draw(); }
-  const [hs, fs, ws, forms] = await Promise.all([api('GET', 'parts/header'), api('GET', 'parts/footer'), api('GET', 'parts/widget'), api('GET', 'forms')]);
-  const frame = h('iframe.preview', { title: 'Preview of your code', style: 'height:640px' }), view = h('div.pageview'), editor = h('div.stack'), live = Object.fromEntries(ws.map(w => [w.id, w.def])); let tab = 'html';
+  if (id === 'new') return show({ title: 'New page' }, null, h('p.muted', { style: 'margin:-10px 0 20px' }, 'Pick a start. The page stays a draft until you publish it, and everything on it can be changed.'), h('div.formcards', null, Object.entries(TEMPLATES).map(([name, [text, blocks]]) => { const p = { title: name === 'Blank' ? 'New page' : name, html: '', meta: { blocks: blocks(), ...(name === 'Blank' && { showTitle: true }) } };
+    return h('article', { style: `--accent:${safeColour(settings.primary)}` }, still(p, {}), h('h2', null, name), h('p.muted', null, text), h('div.row', null, btn(name === 'Blank' ? 'Start empty' : 'Use this', async () => { const taken = (await api('GET', 'pages')).some(x => x.slug === slug(p.title)) ? `${slug(p.title)}-${Date.now().toString(36)}` : ''; location.hash = '#/pages/' + (await api('POST', 'pages', { ...p, slug: taken, published: false })).id; }, '.primary'))); })));
+  const [all, ws] = await Promise.all([api('GET', 'pages'), api('GET', 'parts/widget')]), live = Object.fromEntries(ws.map(w => [w.id, w.def])); let p = all.find(x => x.id === Number(id));
+  if (!p) {
+    const fold = await folders('pages', () => pages()), list = h('div');
+    const tools = x => h('div.row', null, h('a.btn.small', { href: '#/pages/' + x.id }, 'Edit'), h('a.btn.small', { href: page('p', x.slug), target: '_blank' }, 'Open'), btn('Copy link', () => copy(publicUrl('/p/' + x.slug)), '.small'),
+      btn(x.published ? 'Unpublish' : 'Publish', () => { const to = { ...x, published: !x.published }; return checked(to, async () => { await api('POST', 'pages', to); toast(x.published ? 'Only your team can open it now' : 'Published'); await pages(); }); }, '.small'), btn('Duplicate', async () => { await api('POST', 'pages', { ...x, id: undefined, title: x.title + ' copy', slug: `${x.slug}-${Date.now().toString(36)}`, published: false }); await pages(); }, '.small'));
+    const none = empty(all.length ? 'Nothing in this folder.' : 'No pages yet. Use one for a welcome note, a video, a price list or a contact form.', h('a.btn.primary', { href: '#/pages/new' }, 'New page'));
+    fold.rows = all; fold.draw = () => { const rows = fold.only(all); list.replaceChildren(!rows.length ? h('div.panel', null, none) : cards ? cardList('div.formcards', rows, x => h('article', { style: `--accent:${safeColour(x.meta.primary || settings.primary)}`, ...dragRow(fold, x) }, still(x, live), h('div.row', null, fold.tick(x), status(x), who(x), x.meta.menu && h('span.tag', null, 'In portal menu'), x.folder && h('span.tag', null, x.folder)), h('h2', null, h('a', { href: '#/pages/' + x.id }, x.title)), h('p.muted', null, '/p/' + x.slug), tools(x)))
+      : grid([['Page', x => h('a', { href: '#/pages/' + x.id }, x.title), x => x.title], ['Link', x => h('a', { href: page('p', x.slug), target: '_blank' }, '/p/' + x.slug)], ['Status', x => h('span', null, status(x), ' ', who(x)), x => x.published], ['Folder', x => x.folder, x => x.folder], ['', tools]], rows, none, fold.picked)); };
+    show('Custom Pages', [layoutButton(() => fold.draw()), h('a.btn.primary', { href: '#/pages/new' }, 'New page')], h('p.muted', { style: 'margin:-10px 0 20px' }, 'Pages of your own next to your forms: a welcome, prices, a video or a contact page.'), fold.bar, list); fold.paint(); return fold.draw();
+  }
+  const [hs, fs, forms] = await Promise.all([api('GET', 'parts/header'), api('GET', 'parts/footer'), api('GET', 'forms')]), lists = { widgets: ws, forms: forms.filter(usable), placing: PLACING }, pick = (first, list) => ({ ...first, ...Object.fromEntries(list.map(x => [x.id, x.name])) });
+  const frame = h('iframe.tryframe', { title: 'The page as a visitor sees it' }), view = h('div.partview.live'), body = h('div.stack'); let lang = 'html', saved, timer;
   p.meta.blocks ??= [];
-  const code = () => { frame.hidden = !(p.html.trim() || p.js.trim()); if (!frame.hidden) runCode(frame, () => ({ html: p.html.replace(/\[\[\s*(widget|form)\s+([\w-]+)\s*\]\]/g, (_, k, x) => `<div style="padding:24px;border:2px dashed #999;text-align:center">${k === 'form' ? 'Form' : 'Widget'}: ${k === 'form' ? x : (ws.find(w => w.id === Number(x))?.name ?? 'not found').replace(/[<&]/g, '')}</div>`), css: p.css, js: p.js, width: p.meta.width })); };
-  const drawBlocks = () => { theme(view, { primary: p.meta.primary || settings.primary, background: p.meta.background || '#ffffff', font: settings.font, width: p.meta.width || 900 }); view.replaceChildren(h('div.blocks', { inert: true }, content(p.meta.blocks, { widgets: live, builder: true }))); };
-  const draw = () => { drawBlocks(); code(); };
-  const b = binder(p, code), m = binder(p.meta, draw), none = list => ({ '': 'None', ...Object.fromEntries(list.map(x => [x.id, x.name])) });
-  const insert = (label, list) => list.length > 0 && h('select', { 'aria-label': label, onchange: e => { if (!e.target.value) return; const t = editor.querySelector('textarea'), at = t.selectionStart; tab = 'html'; p.html = p.html.slice(0, at) + `\n[[${e.target.value}]]\n` + p.html.slice(at); paint(); draw(); } }, h('option', { value: '' }, label), list.map(([v, l]) => h('option', { value: v }, l)));
-  const paint = () => editor.replaceChildren(h('div.tabs', { role: 'tablist' }, Object.entries({ html: 'HTML', css: 'CSS', js: 'JavaScript' }).map(([k, l]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === tab), onclick: () => { tab = k; paint(); } }, l))), b(tab, { html: 'HTML', css: 'CSS', js: 'JavaScript' }[tab], { rows: 18, code: true }),
-    ...(tab === 'html' ? [h('div.grid2', null, insert('Insert a widget', ws.map(w => ['widget ' + w.id, w.name])), insert('Insert a form', forms.filter(x => x.version && !x.archived).map(x => ['form ' + x.slug, x.title])))] : []));
-  paint();
-  let saved = JSON.stringify(p); unsaved = () => JSON.stringify(p) !== saved;
-  const save = async open => { const out = await api('POST', 'pages', p); saved = JSON.stringify(p); toast('Page saved'); if (open) window.open(page('p', out.slug), '_blank', 'noopener'); if (p.id) { p.slug = out.slug; } else location.hash = '#/pages/' + out.id; };
-  show(p.title || 'New page', [p.id && btn('Delete', () => sure('Delete this page?', `"${p.title}" will be deleted for good.`, 'Delete for good', async () => { await api('DELETE', 'pages/' + p.id); unsaved = null; location.hash = '#/pages'; }), '.danger'), btn('Save and open', () => save(true)), btn('Save', () => save(), '.primary')],
-    h('div.studio.wide', null, h('div.panel.stack', null, h('div.grid2', null, b('title', 'Title'), b('slug', 'Link name', { hint: 'Empty uses the title' })), b('published', 'Published', { type: 'checkbox' }), h('h3', null, 'Content'), blockEditor(p.meta.blocks, PAGE_BLOCKS, { widgets: ws, forms: forms.filter(x => x.version && !x.archived) }, fn => { fn(); drawBlocks(); }),
-      h('details', { open: !!(p.html || p.js) }, h('summary', null, 'Your own HTML, CSS and JavaScript'), h('div.stack', null, h('p.muted', null, 'Optional. Shown below the content above.'), editor)),
-      h('h3', null, 'Layout'), h('div.grid2', null, m('background', 'Background', { type: 'color', value: '#ffffff' }), m('primary', 'Main colour', { type: 'color', value: settings.primary || '#dc2626' })), h('div.grid3', null, m('width', 'Content width in pixels', { number: true, hint: '480 to 1200' }), m('header', 'Header', { options: none(hs) }), m('footer_id', 'Footer', { options: none(fs) })),
-      h('h3', null, 'Search engines and sharing'), m('seoTitle', 'Title in search results', { hint: 'Empty uses the page title' }), m('description', 'Description', { rows: 2 }), m('image', 'Sharing image link', { placeholder: 'https://' }), m('noindex', 'Hide this page from search engines', { type: 'checkbox' })),
-    h('section.panel', null, h('h2', null, 'Preview'), view, frame)));
-  draw();
+  // The real page, on what you have not saved yet
+  window.tryApi = tryPage(() => ({ p, visitor: asVisitor, design: { brand: settings.agency, logo: settings.logo, primary: p.meta.primary || settings.primary, background: p.meta.background || '#ffffff', font: settings.font }, look: lookOf(p.meta, (kind, x) => (kind === 'header' ? hs : fs).find(y => y.id === Number(x))?.def, live, settings.language) }));
+  const refresh = () => { const w = frame.contentWindow; if (!w) return; if (w.tryAgain) w.tryAgain(); else frame.src = `${page('p', 'try')}&${Date.now()}`; };
+  const draw = () => { undo.later(); clearTimeout(timer); timer = setTimeout(refresh, frame.src ? 300 : 0); };
+  view.classList.toggle('phone', asPhone);
+  view.append(h('div.row', { style: 'padding:10px' }, flip('Phone size', asPhone, () => { asPhone = view.classList.toggle('phone'); return asPhone; }), flip('Signed-out visitor', asVisitor, () => { asVisitor = !asVisitor; draw(); return asVisitor; }), h('span.muted', null, 'The real page. Nothing is saved or sent.')), frame);
+  const PANELS = {
+    Content() {
+      const b = binder(p, draw), insert = (label, list) => list.length > 0 && h('select', { 'aria-label': label, onchange: e => { if (!e.target.value) return; const at = body.querySelector('textarea.code').selectionStart; p.html = p.html.slice(0, at) + `\n[[${e.target.value}]]\n` + p.html.slice(at); paint(); draw(); } }, h('option', { value: '' }, label), list.map(([v, l]) => h('option', { value: v }, l)));
+      return [b('title', 'Title'), b('slug', 'Link name', { hint: 'Empty uses the title' }), blockEditor(p.meta.blocks, PAGE_BLOCKS, lists, fn => { fn(); draw(); }),
+        h('details', { open: !!(p.html || p.js) }, h('summary', null, 'Your own HTML, CSS and JavaScript'), h('div.stack', null, h('p.muted', null, 'Optional. Shown below the content above.'), h('div.tabs', { role: 'tablist' }, Object.entries({ html: 'HTML', css: 'CSS', js: 'JavaScript' }).map(([k, l]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === lang), onclick: () => { lang = k; paint(); body.querySelector('details').open = true; } }, l))), b(lang, { html: 'HTML', css: 'CSS', js: 'JavaScript' }[lang], { rows: 18, code: true }),
+          lang === 'html' && h('div.grid2', null, insert('Insert a widget', ws.map(w => ['widget ' + w.id, w.name])), insert('Insert a form', forms.filter(usable).map(x => ['form ' + x.slug, x.title])))))];
+    },
+    Design() {
+      const m = binder(p.meta, draw);
+      return [h('div.grid2', null, m('background', 'Background', { type: 'color', value: '#ffffff' }), m('primary', 'Main colour', { type: 'color', value: settings.primary || '#dc2626' })), m('width', 'Content width in pixels', { number: true, placeholder: '900', hint: '480 to 1200' }), m('showTitle', 'Show the page title at the top', { type: 'checkbox' }), h('div.grid2', null, m('header', 'Header', { options: pick({ '': 'Your logo or name', none: 'None' }, hs) }), m('footer_id', 'Footer', { options: pick({ '': 'None' }, fs) })),
+        h('p.muted', null, 'Width, spacing, background and two columns are set on each block, under Content.')];
+    },
+    Settings() {
+      const m = binder(p.meta, draw);
+      return [binder(p, draw)('published', 'Published', { type: 'checkbox' }), m('who', 'Who can open it', { options: { '': 'Anyone with the link', clients: 'Signed-in clients only' } }), m('menu', 'Show in the menu of the client portal', { type: 'checkbox' }), m('crumbs', 'Show signed-in clients the way back to their library', { type: 'checkbox', value: p.meta.crumbs !== false }),
+        h('h3', null, 'Search engines and sharing'), m('seoTitle', 'Title in search results', { hint: 'Empty uses the page title' }), m('description', 'Description', { rows: 2 }), m('image', 'Sharing image link', { placeholder: 'https://' }), m('noindex', 'Hide this page from search engines', { type: 'checkbox', value: !!p.meta.noindex || p.meta.who === 'clients' })];
+    },
+  };
+  const paint = () => body.replaceChildren(h('div.row', null, status(p), who(p), h('span.muted', null, '/p/' + p.slug)), h('div.tabs', { role: 'tablist' }, Object.keys(PANELS).map(x => h('button', { type: 'button', role: 'tab', 'aria-selected': String(x === pageTab), onclick: () => { pageTab = x; paint(); } }, x))), ...PANELS[pageTab]().filter(Boolean));
+  const undo = undoable(() => JSON.stringify(p), x => { p = x; paint(); draw(); });
+  const save = () => checked(p, async () => { const out = await api('POST', 'pages', p); p.slug = out.slug; saved = undo.start(); toast(p.published ? 'Saved. The page is live.' : 'Saved as a draft'); paint(); });
+  show({ title: p.title || 'New page', trail: inFolder('pages', 'pages', p.folder) }, [btn('Delete', () => sure('Delete this page?', `"${p.title}" will be deleted for good.`, 'Delete for good', async () => { await api('DELETE', 'pages/' + p.id); unsaved = null; location.hash = '#/pages'; }), '.danger'), undo.buttons(), btn('Copy link', () => copy(publicUrl('/p/' + p.slug))), btn('Save and open', async () => { await save(); window.open(page('p', p.slug), '_blank', 'noopener'); }), btn('Save', save, '.primary')],
+    h('div.studio.big', null, h('div.panel', null, body), h('section.panel', null, h('h2', null, 'Preview'), view)));
+  paint(); saved = undo.start(); unsaved = () => JSON.stringify(p) !== saved; refresh();
 }
