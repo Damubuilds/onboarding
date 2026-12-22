@@ -1,6 +1,6 @@
 /* Shared by the client portal and the admin: tokens, controls, questions, dialogs */
 :root {
-  --primary: #dc2626; --on-primary: #fff; --page: #f4f4f2; --font: 'Inter', system-ui, sans-serif; --mono: 'Space Mono', ui-monospace, monospace;
+  --primary: #dc2626; --primary-text: #c62121; --on-primary: #fff; --page: #f4f4f2; --font: 'Inter', system-ui, sans-serif; --mono: 'Space Mono', ui-monospace, monospace;
   --ink: #1b1b1a; --muted: #5d5d59; --line: #dcdcd7; --edge: #85857f; --card: #fff; --good: #17703a; --bad: #b3140f; --tint: color-mix(in srgb, var(--primary) 7%, #fff);
 }
 * { box-sizing: border-box; }
@@ -46,6 +46,7 @@ input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(-
 .scale .choice { min-width: 48px; gap: 8px; }
 .clear { justify-self: start; border: 0; background: none; padding: 6px 2px; color: var(--muted); text-decoration: underline; font-size: 14px; }
 .choices:not(:has(:checked)) > .clear, .scale:not(:has(:checked)) > .clear { visibility: hidden; }
+.choices > .clear { margin: -4px 0 -26px; /* sits in the gap below the question, so nothing moves when it appears */ }
 .slider { display: flex; align-items: center; gap: 14px; } .slider input { flex: 1; height: 44px; } .slider output { min-width: 4em; font-variant-numeric: tabular-nums; font-weight: 600; }
 .drop { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 16px; border: 1px dashed var(--edge); border-radius: 8px; color: var(--muted); } .drop input { max-width: 100%; }
 .files li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); } .files a { overflow-wrap: anywhere; } .files span { color: var(--muted); font-size: 14px; margin-left: auto; white-space: nowrap; }
@@ -72,14 +73,14 @@ dialog > .body { padding: 22px; } dialog > footer { display: flex; justify-conte
 /* Question groups: a heading, then its questions set in under it */
 .grouphead { margin: 26px 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--primary); } .grouphead h3 { margin: 0; font-size: 1.15rem; } .grouphead .notetext { margin: 4px 0 0; }
 .ingroup { margin-left: 14px; padding-left: 14px; border-left: 2px solid color-mix(in srgb, var(--primary) 30%, transparent); }
-.answers h3.groupname, .review h3.groupname { margin: 18px 0 4px; font-size: 1rem; color: var(--primary); }
+.answers h3.groupname, .review h3.groupname { margin: 18px 0 4px; font-size: 1rem; color: var(--primary-text); }
 
 .gridq { width: 100%; border-collapse: collapse; } .gridq th, .gridq td { padding: 10px 8px; border-bottom: 1px solid var(--line); text-align: center; font-weight: 400; } .gridq thead th { font-weight: 600; font-size: .92em; } .gridq tbody th { text-align: left; overflow-wrap: anywhere; } .gridq label { display: grid; place-items: center; min-height: 44px; cursor: pointer; } .gridq input { width: 20px; height: 20px; margin: 0; } .gridq label span { display: none; }
 @media (max-width: 620px) { .gridq, .gridq :is(tbody, tr, th, td) { display: block; } .gridq thead { display: none; } .gridq :is(th, td) { border: 0; padding: 0; } .gridq tr { padding: 12px 0; border-bottom: 1px solid var(--line); } .gridq tbody th { margin-bottom: 6px; font-weight: 600; } .gridq label { display: flex; align-items: center; gap: 12px; } .gridq label span { display: inline; } }
 .rankq ol { display: grid; gap: 8px; margin: 0 0 10px; padding: 0; list-style: none; } .rankq li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; min-height: 48px; padding: 4px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--card); cursor: grab; } .rankq li b { font-variant-numeric: tabular-nums; } .rankq li span { overflow-wrap: anywhere; } .rankq li .clear { min-height: 40px; } .rankq [disabled] { opacity: .35; }
 .ends { display: flex; justify-content: space-between; gap: 20px; flex: 1 0 100%; color: var(--muted); font-size: .92em; } input.sign { font-family: 'Segoe Script', 'Snell Roundhand', cursive; font-size: 1.35em; }
 
-.crumbs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; font-size: 14px; color: var(--muted); } .crumbs > * + *::before { content: '/'; display: inline-block; margin: 0 6px 0 2px; color: var(--edge); } .crumbs button { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; } .crumbs > * { min-width: 0; overflow-wrap: anywhere; }
+.crumbs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin-bottom: 8px; font-size: 14px; color: var(--muted); } .crumbs > * + *::before { content: '/'; display: inline-block; margin: 0 6px 0 2px; color: var(--edge); } .crumbs button { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; } .crumbs > * { min-width: 0; overflow-wrap: anywhere; } .crumbs :is(a, button) { padding-block: 3px; }
 .bands { padding: 0 0 48px; } .band { padding: 16px 24px; } .band.none { padding-block: 0; } .band.large { padding-block: 72px; } .band.fill { padding-block: 40px; background: var(--band); color: var(--ink); } .band.fill.none { padding-block: 0; } .band.fill.large { padding-block: 88px; }
 .bandin { max-width: var(--width); margin: 0 auto; } .bandin > .q { margin: 0; min-width: 0; } .bandin.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 28px; } .band.full > .bandin { max-width: none; } .band.full:has(> .bandin > .block:only-child > .banner), .band.full:has(> .bandin > .block:only-child > .control:only-child > :is(img, a > img)) { padding: 0; } .band.full .banner { border-radius: 0; } .band.full .control > img { width: 100%; border-radius: 0; }
 .band.fill :is(input, select, textarea) { color: #1b1b1a; } .band.fill:not(.tint) .btn.primary { background: var(--ink); border-color: var(--ink); color: var(--band); } .band .crumbs { margin: 0; } .bands h1 { font-size: clamp(28px, 4.6vw, 42px); letter-spacing: -.02em; } .band .banner :is(h1, h3) { margin-bottom: 9px; } .band .banner.slim h1 { font-size: 22px; }

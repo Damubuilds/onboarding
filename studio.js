@@ -5,9 +5,18 @@ import { bands } from './messages.js';
 import { WIDGETS } from './rules.js';
 import { LANGUAGES } from './lang.js';
 import { headerBar, footerBar, widgetBox, SLOTS, ITEMS, SOCIAL } from './parts.js';
-import { api, act, btn, f, check, options, pickFile, upload, show, empty, table, grid, publicUrl, settings, sure, folders, inFolder, dragRow, cards, layoutButton, cardList } from './admin.js';
+import { api, act, btn, named, f, check, options, pickFile, upload, show, empty, table, grid, publicUrl, settings, sure, folders, inFolder, dragRow, cards, layoutButton, cardList } from './admin.js';
 import { page, sandbox } from './site.js';
 import { tryPortal, tryPage, lookOf } from './try.js';
+
+/** On a phone one part of an editor shows at a time, with a bar at the bottom to switch. Wider screens show every part. */
+export function panes(root, names) {
+  let on, place = 0; // where the first part was scrolled to
+  const first = Object.keys(names)[0], go = k => { if (k === on) return; if (on === first) place = scrollY; on = k; for (const x of root.children) if (x.dataset.part) x.classList.toggle('off', x.dataset.part !== k); for (const b of bar.children) b.setAttribute('aria-pressed', String(b.dataset.to === k)); scrollTo(0, k === first ? place : 0); };
+  const bar = h('div.panes', { role: 'group', 'aria-label': 'Part of the editor' }, Object.entries(names).map(([k, label]) => h('button', { type: 'button', 'data-to': k, onclick: () => go(k) }, label)));
+  go(first); return { bar, go };
+}
+const editorAndPreview = (tag, props, controls, preview) => { controls.dataset.part = 'edit'; preview.dataset.part = 'preview'; const root = h(tag, props, controls, preview); return [root, panes(root, { edit: 'Edit', preview: 'Preview' }).bar]; };
 
 let binders = 0;
 /** Inputs tied to keys of obj; every change calls redraw. change(fn, key) can wrap each edit instead, for undo. */
@@ -42,7 +51,7 @@ export function blockEditor(list, kinds, { widgets = [], forms = [], placing }, 
   const fields = x => { const b = binder(x, null, change); return h('div.stack', null, [...(FIELDS[x.type] ?? [['label', 'Heading']]), ...(placing ?? [])].map(([key, label, o = {}]) => [b(key, label, o.from ? { ...o, options: { '': 'Choose one', ...from[o.from] } } : o), o.upload && b.file(key, 'Upload a file', o.upload, paint)])); };
   const paint = () => box.replaceChildren(...list.map((x, i) => h('div.rowitem', { ondragover: e => moving !== null && e.preventDefault(), ondrop: e => { if (moving === null) return; e.preventDefault(); e.stopPropagation(); const at = moving; moving = null; edit(() => list.splice(i, 0, ...list.splice(at, 1))); } },
     h('div.row', null, h('span.grip', { draggable: 'true', ondragstart: e => { moving = i; e.dataTransfer.setData('text/plain', 'block'); }, ondragend: () => { moving = null; } }, 'Drag'), h('button.blockname', { type: 'button', 'aria-expanded': String(x === openBlock), onclick: () => { openBlock = x === openBlock ? null : x; paint(); } }, h('strong', null, kinds[x.type] ?? x.type), x.label && h('small', null, x.label)), h('span.grow'),
-      i > 0 && btn('Up', () => edit(() => list.splice(i - 1, 0, ...list.splice(i, 1))), '.small'), i < list.length - 1 && btn('Down', () => edit(() => list.splice(i + 1, 0, ...list.splice(i, 1))), '.small'), btn('Copy', () => edit(() => list.splice(i + 1, 0, structuredClone(x))), '.small'), btn('Remove', () => edit(() => list.splice(i, 1)), '.small')), x === openBlock && fields(x))),
+      [i > 0 && btn('Up', () => edit(() => list.splice(i - 1, 0, ...list.splice(i, 1))), '.small'), i < list.length - 1 && btn('Down', () => edit(() => list.splice(i + 1, 0, ...list.splice(i, 1))), '.small'), btn('Copy', () => edit(() => list.splice(i + 1, 0, structuredClone(x))), '.small'), btn('Remove', () => edit(() => list.splice(i, 1)), '.small')].map(y => y && named(y, x.label || kinds[x.type]))), x === openBlock && fields(x))),
   h('select', { 'aria-label': 'Add content', onchange: e => { const type = e.target.value; if (type) edit(() => { list.push(openBlock = { type, ...FRESH[type] }); }); } }, h('option', { value: '' }, 'Add content'), options(kinds)));
   paint(); return box;
 }
@@ -64,10 +73,11 @@ addEventListener('hashchange', e => {
 
 /** Undo and redo for one editor. now() is all its work as text, open(work) draws that work again. */
 function undoable(now, open) {
-  let past = [], next = [], last, timer;
-  const note = () => { const x = now(); if (x !== last) { past.push(last); past = past.slice(-100); next = []; last = x; } };
-  const step = async (from, to) => { note(); if (!from.length) return toast('Nothing more to go back or forward to'); to.push(last); last = from.pop(); await open(JSON.parse(last)); };
-  return { start: () => (last = now()), later: () => { clearTimeout(timer); timer = setTimeout(note, 350); }, buttons: () => [btn('Undo', () => step(past, next)), btn('Redo', () => step(next, past))] };
+  let past = [], next = [], last, timer, back, ahead;
+  const mark = () => { back.disabled = !past.length; ahead.disabled = !next.length; };
+  const note = () => { const x = now(); if (x !== last) { past.push(last); past = past.slice(-100); next = []; last = x; } mark(); };
+  const step = async (from, to) => { note(); if (!from.length) return; to.push(last); last = from.pop(); await open(JSON.parse(last)); mark(); };
+  return { start: () => (last = now()), later: () => { clearTimeout(timer); timer = setTimeout(note, 350); }, buttons: () => { back = btn('Undo', () => step(past, next)); ahead = btn('Redo', () => step(next, past)); mark(); return [back, ahead]; } };
 }
 
 /** List, editor and live preview for one kind of saved part. */
@@ -85,7 +95,7 @@ function library({ kind, hash, title, noun, intro, fresh, thumb, editor }) {
       name = h('input', { value: called, placeholder: `For example: Main ${noun}` });
       const view = h('div.partview.live'), controls = h('div.panel.stack', null, f('Name', name, 'Only you see this.')), { draw, fields, side } = await editor(item, view);
       controls.append(...fields.flat(2).filter(Boolean));
-      show({ title: item.id ? item.name : `New ${noun}`, trail: inFolder(kind, hash, item.folder) }, [side?.(), h('a.btn', { href: '#/' + hash }, 'All ' + title.toLowerCase()), undo.buttons(), btn('Save', save, '.primary')], h(kind === 'portal' ? 'div.studio.big' : 'div.studio', { oninput: undo.later, onchange: undo.later, onclick: undo.later, ondrop: undo.later }, controls, h('section.panel', null, h('h2', null, 'Preview'), view)));
+      show({ title: item.id ? item.name : `New ${noun}`, trail: inFolder(kind, hash, item.folder) }, [side?.(), h('a.btn', { href: '#/' + hash }, 'All ' + title.toLowerCase()), undo.buttons(), btn('Save', save, '.primary')], editorAndPreview(kind === 'portal' ? 'div.studio.big' : 'div.studio', { oninput: undo.later, onchange: undo.later, onclick: undo.later, ondrop: undo.later }, controls, h('section.panel', null, h('h2', null, 'Preview'), view)));
       draw();
     };
     await open(item.name); saved = undo.start(); unsaved = () => now() !== saved;
@@ -233,6 +243,6 @@ export async function pages(id) {
   const undo = undoable(() => JSON.stringify(p), x => { p = x; paint(); draw(); });
   const save = () => checked(p, async () => { const out = await api('POST', 'pages', p); p.slug = out.slug; saved = undo.start(); toast(p.published ? 'Saved. The page is live.' : 'Saved as a draft'); paint(); });
   show({ title: p.title || 'New page', trail: inFolder('pages', 'pages', p.folder) }, [btn('Delete', () => sure('Delete this page?', `"${p.title}" will be deleted for good.`, 'Delete for good', async () => { await api('DELETE', 'pages/' + p.id); unsaved = null; location.hash = '#/pages'; }), '.danger'), undo.buttons(), btn('Copy link', () => copy(publicUrl('/p/' + p.slug))), btn('Save and open', async () => { await save(); window.open(page('p', p.slug), '_blank', 'noopener'); }), btn('Save', save, '.primary')],
-    h('div.studio.big', null, h('div.panel', null, body), h('section.panel', null, h('h2', null, 'Preview'), view)));
+    editorAndPreview('div.studio.big', null, h('div.panel', null, body), h('section.panel', null, h('h2', null, 'Preview'), view)));
   paint(); saved = undo.start(); unsaved = () => JSON.stringify(p) !== saved; refresh();
 }

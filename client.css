@@ -15,11 +15,11 @@
 .steps button { display: grid; grid-template-columns: 24px 1fr auto; gap: 8px; align-items: baseline; width: 100%; padding: 9px 10px; border: 0; border-radius: 7px; background: none; text-align: left; font-size: 14.5px; line-height: 1.35; }
 .steps button:hover { background: var(--page); } .steps b { font: 700 13px var(--mono); color: var(--muted); } .steps small { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .steps .done small { color: var(--good); font-weight: 600; } .steps .bad small { color: var(--bad); font-weight: 600; }
-.steps [aria-current] { background: var(--tint); font-weight: 600; } .steps [aria-current] b { color: var(--primary); }
+.steps [aria-current] { background: var(--tint); font-weight: 600; } .steps [aria-current] b { color: var(--primary-text); }
 main { padding: 44px 28px 90px; }
 .page { max-width: var(--width); margin: 0 auto; }
 .page > header { margin-bottom: 34px; } .page h1 { font-size: clamp(27px, 4vw, 36px); letter-spacing: -.02em; } .page h1:focus { outline: 0; /* moved here by script for screen readers; it is not a control */ }
-.kicker { margin-bottom: 10px; font: 700 14px var(--mono); color: var(--primary); } .lead { margin-top: 12px; max-width: 62ch; color: var(--muted); font-size: 17px; }
+.kicker { margin-bottom: 10px; font: 700 14px var(--mono); color: var(--primary-text); } .lead { margin-top: 12px; max-width: 62ch; color: var(--muted); font-size: 17px; }
 .card { padding: 38px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); } .card + .card { margin-top: 20px; } .card > h2 { font-size: 20px; margin-bottom: 14px; }
 .go { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 28px; } .go .primary { min-width: 190px; margin-left: auto; min-height: 50px; }
 .notice { margin-bottom: 20px; padding: 16px 20px; border: 1px solid var(--primary); border-radius: 10px; background: var(--tint); white-space: pre-line; overflow-wrap: anywhere; } .notice strong { display: block; } .notice.bad { border-color: var(--bad); }
@@ -40,7 +40,7 @@ main { padding: 44px 28px 90px; }
   .top { gap: 12px; padding: 10px 16px; } .top nav { display: none; } main { padding: 28px 16px 70px; }
 }
 @media (max-width: 620px) {
-  .card { padding: 24px 18px; } .top { flex-wrap: wrap; } .progress { order: 9; flex: 1 0 100%; max-width: none; } .top .copy { display: none; } .phonecopy { display: block; } .top .grow { flex: 1; }
+  .card { padding: 24px 18px; } .top { flex-wrap: wrap; } .top .brand { flex: 1 1 60%; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .progress { order: 9; flex: 1 1 55%; max-width: none; } .top:has(.progress) .save { order: 10; min-width: 50px; max-width: 45%; white-space: normal; text-align: right; /* its own place, so the header keeps its height while saving */ } .top .copy { display: none; } .phonecopy { display: block; } .top .grow { flex: 1; }
   .side.open { inset: 112px 0 0; } .go .btn { flex: 1; min-width: 0; } .go .primary { flex: 2; } form.card.q > .go .primary { flex: 1 0 100%; order: -1; }
 }
 @media print { .sitehead, .sitefoot, .top, .side, .go, .noprint, .foot { display: none !important; } .shell { display: block; } body { background: #fff; } main { padding: 0; } .card { border: 0; padding: 12px 0; } .review dl > div { break-inside: avoid; } }

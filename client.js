@@ -46,7 +46,7 @@ async function start() {
   document.title = [f.title, f.design.brand].filter(Boolean).join(' | ');
   const err = h('p.err', { role: 'alert' });
   const input = (label, name, type, autocomplete, required) => h('div.q', null, h('label', { for: name }, label, required && h('span.req', null, t(' Required'))), h('input', { id: name, name, type, autocomplete, required }));
-  const look = isCourse(f), blocks = f.blocks.length > 0 && h('div.blocks', null, content(f.blocks, { widgets: parts.widgets })), top = !parts.header && h('div.top', null, brand(f.design), h('span.grow'), headLinks(f.design));
+  const look = isCourse(f), blocks = f.blocks.length > 0 && h('div.blocks', null, content(f.blocks, { widgets: parts.widgets })), top = !parts.header && (f.design.brand || f.design.logo || f.design.headerLinks?.length > 0) && h('div.top', null, brand(f.design), h('span.grow'), headLinks(f.design));
   const minutes = f.sections.reduce((a, s) => a + s.minutes, 0);
   const form = h('form.card.q', { onsubmit: async e => {
         e.preventDefault();
@@ -55,7 +55,7 @@ async function start() {
         catch (x) { err.textContent = x.message; btn.disabled = false; }
       } },
       h('ul.facts', { style: 'margin-top:0' },
-        f.questions > 0 && h('li', null, t(f.sections.length > 1 ? '{sections} sections and {questions} questions. {required} required, so skip anything that does not apply.' : '{questions} questions. {required} required, so skip anything that does not apply.', { ...f, sections: f.sections.length })),
+        f.questions > 0 && h('li', null, t(f.sections.length > 1 && f.questions > 1 ? '{sections} sections and {questions} questions.' : f.questions === 1 ? 'One question.' : '{questions} questions.', { ...f, sections: f.sections.length }), ' ', f.questions > 1 && t(!f.required ? 'Skip anything that does not apply.' : f.required === f.questions ? 'All of them are required.' : '{required} required, so skip anything that does not apply.', f)),
         minutes > 0 && h('li', null, t('Takes about {time}.', { time: length(minutes) })),
         h('li', null, t(f.questions ? 'Every answer saves as you type.' : 'Your progress is saved after every lesson.')),
         (f.questions > 0 || !f.anonymous) && h('li', null, t(f.anonymous ? 'Your answers are anonymous.' : 'You get a private link, so you can stop and come back on any device.'))),

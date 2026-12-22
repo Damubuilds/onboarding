@@ -16,6 +16,20 @@ export const LISTS = [...CHOICES, 'matrix', 'rank'];
 const cells = q => q.options.map(o => (q.columns ?? []).map(c => `${o}: ${c}`));
 /** The answers a rule can choose from, if they are known. */
 export const valuesOf = q => CHOICES.includes(q.type) ? q.options : q.type === 'matrix' ? cells(q).flat() : null;
+/** Replaces the options, rows or columns of a question. One that only got another text keeps its place in right answers and in every condition. */
+export function setChoices(def, q, key, list) {
+  const old = q[key] ?? [], before = valuesOf(q) ?? q.options ?? [];
+  if (old.length === list.length) {
+    q[key] = old.map((x, i) => !list.includes(x) && !old.includes(list[i]) ? list[i] : x);
+    const after = valuesOf(q) ?? q.options, now = v => before.includes(v) ? after[before.indexOf(v)] : v;
+    if (q.correct) q.correct = q.correct.map(now);
+    for (const { showIf: c } of def.sections.flatMap(s => [s, ...s.questions])) {
+      for (const r of c?.rules ?? []) if (r.name === q.name && ['is', 'not', undefined].includes(r.op)) r.value = now(r.value);
+      if (c?.name === q.name) c.equals = now(c.equals);
+    }
+  }
+  q[key] = list;
+}
 export const isInput = q => Object.hasOwn(INPUTS, q.type);
 /** Guides, and forms that use the course look. */
 export const isCourse = def => def.design?.look === 'course';
@@ -91,7 +105,7 @@ export function openSections(def, data) {
   return def.sections.filter(s => holds(s.showIf, data, hidden));
 }
 export function fill(text, data = {}, client = {}) {
-  return String(text ?? '').replace(/\{\{\s*(\w+)\s*\}\}/g, (_, key) => {
+  return String(text ?? '').replace(/,\s*\{\{\s*name\s*\}\}/g, x => client.name ? x : '').replace(/\{\{\s*(\w+)\s*\}\}/g, (_, key) => {
     if (key === 'company') return client.company || 'your business';
     if (key === 'name') return client.name || 'there';
     return Object.hasOwn(data, key) ? String(data[key]) : '';

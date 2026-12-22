@@ -96,9 +96,17 @@ export function when(iso) {
 
 export const FONTS = ['Inter', 'Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Poppins', 'Raleway', 'Work Sans', 'Source Serif 4', 'Rajdhani'];
 /** White or near-black, whichever reads best on this colour. */
-export function textOn(hex) {
+export const textOn = hex => 1.05 / (light(hex) + 0.05) >= 4.5 ? '#fff' : '#161616';
+function light(hex) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= 4.5 ? '#fff' : '#161616';
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+/** A brand colour, darker or lighter only as far as small text in it needs to read well on this page. */
+export function readable(hex, page) {
+  const end = textOn(page) === '#fff' ? 255 : 0, mix = p => '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - p) + end * p).toString(16).padStart(2, '0')).join('');
+  const fits = c => { const [a, b] = [light(c), light(page)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05) >= 5; };
+  let p = 0; while (p < 1 && !fits(mix(p))) p = Math.min(1, p + 0.05);
+  return mix(p);
 }
 export function theme(el, design) {
   const course = design.look === 'course'; el.dataset.look = course ? 'course' : '';
@@ -108,6 +116,8 @@ export function theme(el, design) {
   // Light text needs a dark page, so the course look keeps its own background unless a dark one was chosen
   if (course && (!/^#[0-9a-f]{6}$/i.test(design.background) || textOn(design.background) !== '#fff')) el.style.setProperty('--page', '#0a0c0b');
   else if (/^#[0-9a-f]{6}$/i.test(design.background)) el.style.setProperty('--page', design.background);
+  const own = /^#[0-9a-f]{6}$/i.test(design.background) && design.background;
+  el.style.setProperty('--primary-text', readable(hex, course ? own && textOn(own) === '#fff' ? own : '#0a0c0b' : own || '#f4f4f2'));
   const image = safeUrl(design.backgroundImage);
   el.style.setProperty('--pageimage', image ? `url("${image.replace(/["\\]/g, encodeURIComponent)}")` : 'none');
   const font = FONTS.includes(design.font) && !(course && design.font === 'Inter') ? design.font : course ? 'Rajdhani' : 'Inter';
@@ -150,9 +160,9 @@ function block(q, ctx) {
   if (q.type === 'banner') return h('div.q.block', { 'data-name': q.name }, banner(q, ctx, heading));
   if (q.type === 'group') return h('div.q.grouphead', { 'data-name': q.name }, h('h3', null, ctx.label ?? fill(q.label, ctx.data, ctx.client)), q.text && h('p.notetext', null, fill(q.text, ctx.data, ctx.client)));
   if (q.type === 'note') body = h('p.notetext', null, rich(fill(q.text, ctx.data, ctx.client)));
-  else if (q.type === 'html') body = q.html || q.js ? widgetBox({ ...q, kind: 'html' }, q.name, title) : ctx.builder ? h('p.placeholder', null, 'Paste your code in the panel on the right.') : null;
-  else if (q.type === 'widget') { const w = ctx.widgets?.[q.widget]; body = w ? widgetBox(w, q.widget, title) : ctx.builder ? h('p.placeholder', null, 'Choose a saved widget in the panel on the right.') : null; }
-  else if (!url) body = ctx.builder ? h('p.placeholder', null, 'Add a link or pick a file in the panel on the right.') : null;
+  else if (q.type === 'html') body = q.html || q.js ? widgetBox({ ...q, kind: 'html' }, q.name, title) : ctx.builder ? h('p.placeholder', null, 'Paste your code in the settings of this block.') : null;
+  else if (q.type === 'widget') { const w = ctx.widgets?.[q.widget]; body = w ? widgetBox(w, q.widget, title) : ctx.builder ? h('p.placeholder', null, 'Choose a saved widget in the settings of this block.') : null; }
+  else if (!url) body = ctx.builder ? h('p.placeholder', null, 'Add a link or pick a file in the settings of this block.') : null;
   else if (q.type === 'image') { const img = h('img', { src: url, alt: q.help ?? '' }), [a] = links([{ label: q.help || q.label || 'Open', url: q.link }]); a?.replaceChildren(img); body = a ?? img; }
   else if (q.type === 'video') body = player(q, url, frame);
   else if (q.type === 'audio') body = h('audio', { src: url, controls: true, preload: 'metadata' });

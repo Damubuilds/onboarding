@@ -51,6 +51,8 @@ export const act = fn => async e => {
 /** Which of your addresses a client gets the email from. Hidden while there is only one. */
 export const fromPick = value => { const list = settings.senders ?? [], el = h('select', { 'aria-label': 'Send from', value: value || settings.sendFrom }, list.map(a => h('option', { value: a.id }, a.email || 'Google script'))); return Object.assign(el, { many: list.length > 1 }); };
 export const btn = (label, fn, cls = '') => h('button.btn' + cls, { type: 'button', onclick: act(fn) }, label);
+/** Says what a repeated button is about, for people who hear the page. */
+export const named = (b, what) => { if (b) b.setAttribute('aria-label', `${b.textContent}: ${what}`); return b; };
 export const f = (label, control, hint) => h('label.f', null, h('span', null, label), control, hint && h('small', null, hint));
 export const check = (label, attrs) => h('label.check', null, h('input', { type: 'checkbox', ...attrs }), label);
 export const options = list => Object.entries(list).map(([k, v]) => h('option', { value: k }, v));
@@ -154,7 +156,7 @@ export const dragRow = (fold, r) => ({ draggable: 'true', ondragstart: e => e.da
 const exportBtns = path => [['CSV, plain text', 'csv'], ['Excel', 'xlsx']].map(([label, as]) => h('a.btn', { href: `/api/admin/export/${path}${path.includes('?') ? '&' : '?'}as=${as}` }, `Export ${label}`));
 
 // ── Shell ─────────────────────────────────────────────────────
-const ICON = { play: 'M3 4h18v16H3zM10 8.500v7l6-3.500z', chat: 'M3 4h18v13H10l-5 4v-4H3zM8 9h8M8 13h5', calendar: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4', sync: 'M4 12a8 8 0 0114-5l2-2v6h-6l2-2a5 5 0 00-9 3M20 12a8 8 0 01-14 5l-2 2v-6h6l-2 2a5 5 0 009-3', home: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', form: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3', inbox: 'M3 13l3-9h12l3 9v7H3zM3 13h5l2 3h4l2-3h5', users: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-7 7-7s7 3 7 7M16 3a4 4 0 010 8M22 21c0-3-1.500-5.500-4-6.500', folder: 'M3 5h6l2 3h10v12H3z', card: 'M2 5h20v14H2zM2 10h20', chart: 'M4 20V10M10 20V4M16 20v-8M22 20H2',
+const ICON = { bell: 'M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 21h4', play: 'M3 4h18v16H3zM10 8.500v7l6-3.500z', chat: 'M3 4h18v13H10l-5 4v-4H3zM8 9h8M8 13h5', calendar: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4', sync: 'M4 12a8 8 0 0114-5l2-2v6h-6l2-2a5 5 0 00-9 3M20 12a8 8 0 01-14 5l-2 2v-6h6l-2 2a5 5 0 009-3', home: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', form: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3', inbox: 'M3 13l3-9h12l3 9v7H3zM3 13h5l2 3h4l2-3h5', users: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-7 7-7s7 3 7 7M16 3a4 4 0 010 8M22 21c0-3-1.500-5.500-4-6.500', folder: 'M3 5h6l2 3h10v12H3z', card: 'M2 5h20v14H2zM2 10h20', chart: 'M4 20V10M10 20V4M16 20v-8M22 20H2',
   pen: 'M4 20l1-5L16 4l4 4L9 19z', poll: 'M4 5h16M4 12h10M4 19h6', door: 'M5 21V3h14v18M3 21h18M15 12h.1', top: 'M3 4h18v16H3zM3 9h18', foot: 'M3 4h18v16H3zM3 15h18', plug: 'M9 3v6M15 3v6M6 9h12v3a6 6 0 01-12 0zM12 18v4', page: 'M6 2h8l5 5v15H6zM14 2v5h5', image: 'M3 4h18v16H3zM3 17l5-5 4 4 3-3 6 5M15 9h.1', code: 'M8 6l-6 6 6 6M16 6l6 6-6 6', mail: 'M2 5h20v14H2zM2 6l10 8L22 6', link: 'M10 14a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1M14 10a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1', flow: 'M3 3h6v6H3zM15 15h6v6h-6zM6 9v9h9', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6', box: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10' };
 function icon(name) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'icon'); p.setAttribute('d', ICON[name]); s.append(p); return s; }
 const NAV = [
@@ -210,7 +212,7 @@ function searchBox() {
 /** head: the title, or { title, trail: folders and parents above it, name: its short name in the trail, list: the menu item it belongs to } */
 export function show(head, actions, ...body) {
   const { title, trail = [], name = title, list } = head.title ? head : { title: head }, [page, id] = location.hash.slice(2).split('/'), here = list ?? PARENT[page] ?? page, groups = NAV.map(([name, items]) => [name, items.filter(x => !x[3] || isAdmin())]).filter(x => x[1].length), entry = groups.flatMap(g => g[1].map(x => [g[0], ...x])).find(x => x[1] === here);
-  const me = settings.me, bellBtn = h('button.btn.quiet.bell', { type: 'button', onclick: act(e => bell(bellBtn)) }, 'Notifications');
+  const me = settings.me, bellBtn = h('button.btn.quiet.bell', { type: 'button', onclick: act(e => bell(bellBtn)) }, icon('bell'), h('span', null, 'Notifications'));
   api('GET', 'bell').then(({ unread, inbox: waiting }) => { const badge = n => h('b', { 'aria-label': `${n} new` }, n > 99 ? '99+' : n); if (unread) bellBtn.append(badge(unread)); if (waiting) app.querySelector('.rail a[href="#/inbox"]')?.append(badge(waiting)); }).catch(() => {});
   document.title = `${title} | ${settings.agency || 'Onboarding'}`; path = [['Home', '#/'], entry && [entry[0]], entry && id && [entry[2], '#/' + here], ...trail, [name]].filter(Boolean);
   // On a phone .small means the menu is open, so start closed there and close it after a tap

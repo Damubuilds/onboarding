@@ -1,13 +1,13 @@
 import { h, toast, dialog, field, theme, when, size, safeUrl, FONTS, crumbs } from './ui.js';
-import { isCourse, INPUTS, BLOCKS, CHOICES, LISTS, OPS, isInput, letter, issuesOf, valuesOf, rulesOf, groupOf } from './rules.js';
+import { isCourse, INPUTS, BLOCKS, CHOICES, LISTS, OPS, isInput, letter, issuesOf, valuesOf, rulesOf, groupOf, setChoices } from './rules.js';
 import { LANGUAGES } from './lang.js';
 import { headerBar, footerBar, embedUrl } from './parts.js';
-import { api, act, btn, f, publicUrl, openPath, pickFile, upload, settings, shareForm, sheetImport, download, inFolder, listOf } from './admin.js';
+import { api, act, btn, named, f, publicUrl, openPath, pickFile, upload, settings, shareForm, sheetImport, download, inFolder, listOf } from './admin.js';
 import { CONTENT, FIELDS, LOOKS, lessonOf, sectionsOf, coverOf, applySettings, questionsFrom } from './blocks.js';
 import { tryForm, lookOf } from './try.js';
 import { page } from './site.js';
 import { hero, tabs, glance, lessonsPanel, labelOf, length, modules } from './course.js';
-import { blockEditor } from './studio.js';
+import { blockEditor, panes } from './studio.js';
 import { content } from './messages.js';
 
 /** Sets of questions that are ready to use. */
@@ -33,14 +33,14 @@ export async function builder(app, id) {
   let def = form.draft, rev = form.rev, si = 0, qi = -1, tab = form.kind === 'guide' ? 'Section' : 'Question', view = form.kind === 'guide' ? 'board' : 'edit';
   let undo = [], redo = [], lastKey, timer, dirty = false, saving, issues = [];
 
-  const left = h('aside', { 'aria-label': 'Elements and sections' }), canvas = h('div.canvas'), right = h('aside', { 'aria-label': 'Properties' });
+  const left = h('aside', { 'data-part': 'add', 'aria-label': 'Elements and sections' }), canvas = h('div.canvas', { 'data-part': 'form' }), right = h('aside', { 'data-part': 'settings', 'aria-label': 'Properties' });
   const state = h('span.muted', { role: 'status' }), title = h('h1');
   /** Compared without empty lists, which the panels add as you open them. */
   const flat = x => JSON.stringify(x, (_, v) => v && typeof v === 'object' && !Object.keys(v).length ? undefined : v);
-  let live = form.live && flat(form.live); const savedText = () => !live ? 'Saved, not published yet' : flat(def) === live ? 'Saved and live' : 'Saved. Publish to make your changes live';
+  let live = form.live && flat(form.live); const savedText = () => !live ? 'Saved, not published yet' : flat(def) === live ? 'Saved and live' : 'Saved. Publish to go live';
   const undoBtn = h('button.btn.small', { type: 'button', onclick: () => step(undo, redo) }, 'Undo'), redoBtn = h('button.btn.small', { type: 'button', onclick: () => step(redo, undo) }, 'Redo');
   const root = h('div.builder'), views = h('div.views', { role: 'group', 'aria-label': 'View' }, Object.entries({ board: 'Overview', edit: 'Edit', try: 'Preview' }).map(([k, label]) => h('button', { type: 'button', 'data-view': k, onclick: () => show(k) }, label)));
-  const show = to => { view = to; root.classList.toggle('alone', to !== 'edit'); for (const b of views.children) b.setAttribute('aria-pressed', String(b.dataset.view === to)); draw(); canvas.scrollTop = 0; };
+  const show = to => { view = to; pane.go('form'); root.classList.toggle('alone', to !== 'edit'); for (const b of views.children) b.setAttribute('aria-pressed', String(b.dataset.view === to)); draw(); canvas.scrollTop = 0; scrollTo(0, 0); };
   const phoneBtn = h('button.btn.small', { type: 'button', 'aria-pressed': 'false', onclick: () => { phoneBtn.setAttribute('aria-pressed', canvas.classList.toggle('phone')); } }, 'Phone size');
   const saved = kind => form.parts.filter(p => p.kind === kind), partDef = id => form.parts.find(p => p.id === Number(id))?.def, widgets = Object.fromEntries(saved('widget').map(p => [p.id, p.def]));
   const section = () => def.sections[si], question = () => section().questions[qi];
@@ -86,6 +86,10 @@ export async function builder(app, id) {
   addEventListener('hashchange', () => leave?.(), { once: true });
 
   // ── Editing ──
+  /** Opens a section at its top. */
+  const goTo = i => { si = i; select(-1, 'Section'); pane.go('form'); canvas.scrollTop = 0; scrollTo(0, 0); };
+  /** After adding something: the form comes forward and the new part into sight. */
+  const reveal = () => { pane.go('form'); canvas.querySelector('.item.sel')?.scrollIntoView({ block: 'nearest' }); };
   const names = () => new Set(def.sections.flatMap(s => s.questions.map(q => q.name)));
   const nameFor = text => {
     const base = (text.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^[^a-z]+|_+$/g, '').slice(0, 40) || 'question').replace(/__+/g, '_'), used = names();
@@ -95,7 +99,7 @@ export async function builder(app, id) {
   /** Puts new items in a list one by one, so each gets a field name of its own. */
   const place = (list, at, items) => { for (const [n, x] of items.entries()) list.splice(at + n, 0, { ...structuredClone(x), name: nameFor(x.label || { ...INPUTS, ...BLOCKS }[x.type]), label: x.label ?? '' }); };
   function add(type, index = qi < 0 ? section().questions.length : qi + 1) {
-    if (PRESETS[type]) return commit(() => { place(section().questions, index, PRESETS[type][1]); qi = index; tab = 'Question'; });
+    if (PRESETS[type]) { commit(() => { place(section().questions, index, PRESETS[type][1]); qi = index; tab = 'Question'; }); return reveal(); }
     const label = { ...INPUTS, ...BLOCKS }[type], q = { type, name: nameFor(label), label: isInput({ type }) ? `New ${label.toLowerCase()} question` : '' };
     if (LISTS.includes(type)) q.options = ['Option 1', 'Option 2'];
     if (type === 'matrix') Object.assign(q, { options: ['First row', 'Second row'], columns: ['Poor', 'Fine', 'Great'] });
@@ -104,7 +108,7 @@ export async function builder(app, id) {
     if (type === 'note') q.text = 'Write something helpful here.';
     if (type === 'group') q.label = 'New group of questions';
     if (type === 'banner') q.label = 'Your heading';
-    commit(() => { section().questions.splice(index, 0, q); qi = index; tab = 'Question'; });
+    commit(() => { section().questions.splice(index, 0, q); qi = index; tab = 'Question'; }); reveal();
   }
 /** How many items move with item i: a group takes the questions under it. */
   const span = i => { const list = section().questions; if (list[i]?.type !== 'group' || !list[i].label?.trim()) return 1; let n = 1; while (i + n < list.length && list[i + n].type !== 'group') n++; return n; };
@@ -183,7 +187,7 @@ export async function builder(app, id) {
   }
 
   // ── Left: elements and sections ──
-  const hits = h('div.asked'), seek = h('input', { type: 'search', placeholder: 'Find a question or lesson', 'aria-label': 'Find a question or lesson', oninput: () => find() }), finder = h('div.stack', { style: 'margin-bottom:18px' }, seek, hits);
+  const hits = h('div.asked'), seek = h('input', { type: 'search', placeholder: 'Find in this form', 'aria-label': 'Find a question, section or lesson', oninput: () => find() }), finder = h('div.stack', { style: 'margin-bottom:18px' }, seek, hits);
   const find = () => { const want = seek.value.trim().toLowerCase(), all = want ? def.sections.flatMap(s => [{ s, text: s.title }, ...s.questions.map(q => ({ s, q, text: q.label || q.text || '' }))]).filter(x => `${x.text} ${x.q?.name ?? ''}`.toLowerCase().includes(want)) : [];
     hits.replaceChildren(...all.slice(0, 12).map(({ s, q, text }) => h('button', { type: 'button', onclick: () => openAt(s.id, q?.name) }, h('span', null, text.slice(0, 80)), h('small', null, q ? s.title : isCourse(def) ? 'Lesson' : 'Section'))), want ? h('p.muted', null, !all.length ? 'Nothing matches.' : all.length > 12 ? `And ${all.length - 12} more` : '') : ''); };
 
@@ -192,12 +196,13 @@ export async function builder(app, id) {
     const item = ([type, label]) => h('button', { type: 'button', draggable: 'true', onclick: () => add(type), ondragstart: e => e.dataTransfer.setData('text/plain', 'new:' + type) }, label);
     const asks = [h('h2', null, 'Questions'), h('div.palette', null, Object.entries(INPUTS).map(item)), h('div', { style: 'margin-top:8px' }, btn('Paste questions', pasteQuestions, '.small'))], ready = [h('h2', null, 'Ready-made'), h('div.palette', null, Object.entries(PRESETS).map(([k, [label]]) => item([k, label])))], blocks = [h('h2', null, 'Content'), h('div.palette', null, Object.entries(BLOCKS).map(item))];
     const list = [h('h2', null, course ? 'Modules and lessons' : 'Sections'), course && h('div', { style: 'margin-bottom:10px' }, btn('Add videos or pictures', addMedia, '.small.primary')),
-      h('div.sections', null, def.sections.map((s, i) => [course && (i ? (s.module ?? '') !== (def.sections[i - 1].module ?? '') : true) && h('button.modname', { type: 'button', title: 'Rename, move or add to this module', onclick: () => editModule(i) }, s.module || 'No module yet'), h('button.pick', { type: 'button', draggable: 'true', ondragstart: e => e.dataTransfer.setData('text/plain', 'section:' + i), 'aria-current': i === si ? 'true' : null, onclick: () => { si = i; select(-1, 'Section'); canvas.scrollTop = 0; },
+      h('div.sections', null, def.sections.map((s, i) => [course && (i ? (s.module ?? '') !== (def.sections[i - 1].module ?? '') : true) && h('button.modname', { type: 'button', title: 'Rename, move or add to this module', onclick: () => editModule(i) }, s.module || 'No module yet'), h('button.pick', { type: 'button', draggable: 'true', ondragstart: e => e.dataTransfer.setData('text/plain', 'section:' + i), 'aria-current': i === si ? 'true' : null, onclick: () => goTo(i),
         ondragover: e => { e.preventDefault(); e.currentTarget.classList.add('over'); }, ondragleave: e => e.currentTarget.classList.remove('over'),
         ondrop: e => { e.preventDefault(); const [kind, v] = e.dataTransfer.getData('text/plain').split(':'); if (kind === 'section' && Number(v) !== i) commit(() => { const [x] = def.sections.splice(Number(v), 1); if (course) x.module = s.module; def.sections.splice(i, 0, x); si = i; qi = -1; tab = 'Section'; }); else if (kind === 'move' && i !== si) commit(() => { const part = section().questions.splice(Number(v), span(Number(v))); def.sections[i].questions.push(...part); si = i; qi = def.sections[i].questions.length - part.length; }); else e.currentTarget.classList.remove('over'); } }, h('b', null, course ? i + 1 : letter(i)), s.title),
-        i === si && section().questions.some(q => q.type === 'group') && h('div.outline', null, section().questions.map((q, j) => q.type === 'group' && h('button', { type: 'button', 'aria-current': j === qi ? 'true' : null, onclick: () => { select(j); canvas.querySelector(`[data-i="${j}"]`)?.scrollIntoView({ block: 'center' }); } }, `${q.label || 'End of group'} (${span(j) - 1})`)))])),
+        i === si && section().questions.some(q => q.type === 'group') && h('div.outline', null, section().questions.map((q, j) => q.type === 'group' && h('button', { type: 'button', 'aria-current': j === qi ? 'true' : null, onclick: () => { select(j); pane.go('form'); canvas.querySelector(`[data-i="${j}"]`)?.scrollIntoView({ block: 'center' }); } }, `${q.label || 'End of group'} (${span(j) - 1})`)))])),
       h('div', { style: 'margin-top:10px' }, course ? lessonMenu(() => si + 1, section().module) : btn('Add section', () => commit(() => { def.sections.splice(si + 1, 0, { id: sectionId(), title: 'New section', description: '', questions: [] }); si++; qi = -1; tab = 'Section'; }), '.small'), ' ', course && btn('New module', newModule, '.small'), !course && btn('Add content page', () => commit(() => { def.sections.splice(si + 1, 0, { id: sectionId(), title: 'New page', description: '', questions: [{ type: 'banner', name: nameFor('Banner'), label: 'Your heading', text: 'A page of its own between two sections. Add video, text, a web page or code from the left.' }] }); si++; qi = 0; tab = 'Question'; }), '.small'))];
-    left.replaceChildren(finder, ...(course ? [...list, ...blocks, ...asks] : form.kind === 'survey' ? [...ready, ...asks, ...list, ...blocks] : [...asks, ...ready, ...blocks, ...list]).filter(Boolean)); // lessons come first in a course: they are what you manage
+    const jump = !course && def.sections.length > 1 && h('div', { style: 'margin-bottom:18px' }, f('Go to section', h('select', { value: si, onchange: e => goTo(Number(e.target.value)) }, def.sections.map((s, i) => h('option', { value: i }, `${letter(i)}. ${s.title}`)))));
+    left.replaceChildren(finder, ...(jump ? [jump] : []), ...(course ? [...list, ...blocks, ...asks] : form.kind === 'survey' ? [...ready, ...asks, ...list, ...blocks] : [...asks, ...ready, ...blocks, ...list]).filter(Boolean)); // lessons come first in a course: they are what you manage
   }
 
   // ── Middle: the form itself ──
@@ -210,7 +215,7 @@ export async function builder(app, id) {
       return h('article.bcard', { draggable: 'true', ondragstart: e => e.dataTransfer.setData('text/plain', 'section:' + i), ...dropAt(i, module) }, course && h('div.bcover', { style: image ? `background-image:url("${image.replace(/["\\]/g, encodeURIComponent)}")` : null }, h('span', null, x.kind)),
         h('button.btitle', { type: 'button', onclick: () => openAt(s.id) }, `${course ? i + 1 : letter(i)}. ${s.title}`), h('p.muted', null, [n ? many(n, 'question') : course ? '' : 'Content only', course && length(s.minutes), s.questions.some(q => q.correct?.length) && 'answers checked', s.questions.some(q => q.mustWatch) && 'must be watched'].filter(Boolean).join(', ')),
         rulesOf(s.showIf).length > 0 && h('p.when', null, 'Shown when ' + ruleText(s.showIf)), bad.length > 0 && h('button.fix', { type: 'button', onclick: () => openAt(bad[0].section, bad[0].question) }, bad.length === 1 ? bad[0].text : `${bad.length} things to fix`),
-        h('div.row', null, i > 0 && btn('Earlier', () => moveSection(i, i - 1, course ? def.sections[i - 1].module : undefined), '.small'), i < def.sections.length - 1 && btn('Later', () => moveSection(i, i + 2, course ? def.sections[i + 1].module : undefined), '.small'), btn('Copy', () => copySection(i), '.small'), def.sections.length > 1 && btn('Delete', () => dropSection(i), '.small.danger'))); };
+        h('div.row', null, [btn('Edit', () => openAt(s.id), '.small'), i > 0 && btn('Earlier', () => moveSection(i, i - 1, course ? def.sections[i - 1].module : undefined), '.small'), i < def.sections.length - 1 && btn('Later', () => moveSection(i, i + 2, course ? def.sections[i + 1].module : undefined), '.small'), btn('Copy', () => copySection(i), '.small'), def.sections.length > 1 && btn('Delete', () => dropSection(i), '.small.danger')].map(b => b && named(b, s.title)))); };
     canvas.replaceChildren(h('div.board', null, h('div.row', null, h('p', null, [course && many(groups.length, 'module'), many(def.sections.length, course ? 'lesson' : 'section'), many(asks.length, 'question'), course && length(def.sections.reduce((a, s) => a + (Number(s.minutes) || 0), 0)), !course && `${asks.filter(q => q.required).length} required`].filter(Boolean).join(', ')), h('span.grow'), course && btn('Add videos or pictures', addMedia, '.primary'), course ? btn('New module', newModule) : btn('Add section', () => { commit(() => { def.sections.push({ id: sectionId(), title: 'New section', description: '', questions: [] }); si = def.sections.length - 1; qi = -1; }); openAt(section().id); })),
       problems.length > 0 && h('p.muted', null, `${many(problems.length, 'thing')} to fix before you can publish.`),
       groups.map((m, n) => { const end = m.items.at(-1).i + 1; return h('section.bmodule', dropAt(end, course ? m.name : undefined), course && h('div.row', null, h('input.bname', { value: m.name, placeholder: 'Name this module', 'aria-label': `Name of module ${n + 1}`, onchange: e => nameModule(n, e.target.value) }), h('span.muted', null, [many(m.items.length, 'lesson'), length(m.items.reduce((a, s) => a + (Number(s.minutes) || 0), 0))].filter(Boolean).join(', ')), h('span.grow'), lessonMenu(() => end, m.name), n > 0 && btn('Module up', () => swapModule(n, -1), '.small'), n < groups.length - 1 && btn('Module down', () => swapModule(n, 1), '.small'), groups.length > 1 && btn('Delete module', () => dropModule(n), '.small.danger')),
@@ -240,18 +245,19 @@ export async function builder(app, id) {
     const items = s.questions.map((q, i) => {
       const label = h('span', { contenteditable: 'plaintext-only', role: 'textbox', 'aria-label': 'Question text', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } },
         onblur: e => { const v = e.target.textContent.trim(); if (v !== q.label) commit(() => { section().questions[i].label = v; }); } }, q.label);
-      const node = field(q, { data: {}, client, widgets, builder: true, label }) ?? h('p', null, 'Unknown element');
+      const what = q.label || { ...INPUTS, ...BLOCKS }[q.type], node = field(q, { data: {}, client, widgets, builder: true, label }) ?? h('p', null, 'Unknown element');
       node.querySelector('.control')?.setAttribute('inert', '');
       const box = h(`div.item${i === qi ? '.sel' : ''}${q.type === 'group' ? '.grouped' : groupOf(s, i) ? '.ingroup' : ''}`, { 'data-i': i, onclick: e => { if (i !== qi && !e.target.closest('button, [contenteditable]')) select(i); } },
         h('div.tools', null, h('span.grip', { draggable: 'true', title: 'Drag to move', ondragstart: e => { e.dataTransfer.setData('text/plain', 'move:' + i); e.dataTransfer.setDragImage(box, 20, 20); } }, 'Drag'), { ...INPUTS, ...BLOCKS }[q.type], q.type === 'group' && ` of ${span(i) - 1}`, rulesOf(q.showIf).length > 0 && ', conditional', h('span.grow'),
-          h('button', { type: 'button', disabled: i === 0, 'aria-label': 'Move up', onclick: () => move(i, i - 1) }, 'Up'), h('button', { type: 'button', disabled: i + span(i) >= s.questions.length, 'aria-label': 'Move down', onclick: () => below(i) }, 'Down'),
-          h('button', { type: 'button', onclick: () => select(i) }, 'Edit'), h('button', { type: 'button', onclick: () => duplicate(i) }, 'Duplicate'), h('button', { type: 'button', onclick: () => remove(i) }, 'Delete')), node);
+          h('button', { type: 'button', disabled: i === 0, 'aria-label': `Up: ${what}`, onclick: () => move(i, i - 1) }, 'Up'), h('button', { type: 'button', disabled: i + span(i) >= s.questions.length, 'aria-label': `Down: ${what}`, onclick: () => below(i) }, 'Down'),
+          [h('button', { type: 'button', onclick: () => { select(i); pane.go('settings'); } }, 'Edit'), h('button', { type: 'button', onclick: () => duplicate(i) }, 'Duplicate'), h('button', { type: 'button', onclick: () => remove(i) }, 'Delete')].map(b => named(b, what))), node);
       return box;
     });
     const spot = e => { const el = e.target.closest?.('.item'); if (!el) return { i: s.questions.length }; const r = el.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2; return { el, after, i: Number(el.dataset.i) + (after ? 1 : 0) }; };
     const sheet = h('div.sheet', { style: 'min-height:100%', ondragover: e => { e.preventDefault(); clear(); const p = spot(e); p.el?.classList.add(p.after ? 'drop-after' : 'drop-before'); }, ondragleave: clear,
       ondrop: e => { e.preventDefault(); clear(); const [kind, v] = e.dataTransfer.getData('text/plain').split(':'), { i } = spot(e); if (kind === 'new' && v in { ...INPUTS, ...BLOCKS, ...PRESETS }) add(v, i); else if (kind === 'move') move(Number(v), i); } },
-    head, items.length ? items : h('div.item.placeholder', { 'data-i': 0 }, 'Drag a question here, or click one on the left.'));
+    head, items.length ? items : h('div.item.placeholder', { 'data-i': 0 }, 'Nothing here yet. Press a question or some content to add it, or drag it here.'),
+    def.sections.length > 1 && h('nav.between', { 'aria-label': 'Sections' }, [[si - 1, 'Back to'], [si + 1, 'Next:']].map(([i, word]) => def.sections[i] && h('button.btn.small', { type: 'button', style: word === 'Next:' ? 'margin-left:auto' : null, onclick: () => goTo(i) }, `${word} ${def.sections[i].title}`))));
     frame(sheet); canvas.scrollTop = top;
   }
 
@@ -298,10 +304,26 @@ export async function builder(app, id) {
     return [h('h2', null, 'Right answer'), h('p.muted', null, 'Optional. Clients can only go on with the right answer, and you see their wrong tries in the submission.'),
       q.type === 'checkbox' ? h('div', null, q.options.map(o => h('label.check', null, h('input', { type: 'checkbox', checked: !!q.correct?.includes(o), onchange: e => put(q.options.filter(x => x === o ? e.target.checked : q.correct?.includes(x))) }), o)))
         : h('select', { 'aria-label': 'Right answer', value: q.correct?.[0] ?? '', onchange: e => put(e.target.value ? [e.target.value] : []) }, h('option', { value: '' }, 'Not checked'), q.correct?.[0] && !q.options.includes(q.correct[0]) && h('option', { value: q.correct[0] }, `Missing: ${q.correct[0]}`), q.options.map(o => h('option', null, o)))]; };
+  /** One line per option, row or column. A new text for one carries over to right answers and conditions. */
+  function choiceList(key, label, one, hint) {
+    const list = () => question()?.[key] ?? [], id = `${si}.${qi}.${key}`, tidy = text => text.split('\n').map(x => x.trim()).filter(Boolean);
+    const put = (next, at) => { commit(() => setChoices(def, question(), key, [...new Set(next)])); const x = right.querySelectorAll(`[data-list=${key}] input`)[at]; x?.focus(); x?.select(); };
+    const fresh = () => { let n = list().length + 1; while (list().includes(`${one} ${n}`)) n++; return `${one} ${n}`; }, insert = (at, ...more) => put([...list().slice(0, at), ...more.filter(x => !list().includes(x)), ...list().slice(at)], at);
+    const swap = (i, j) => { const next = [...list()]; [next[i], next[j]] = [next[j], next[i]]; put(next, j); };
+    const small = (sign, name, x, off, fn) => h('button', { type: 'button', title: name, 'aria-label': `${name}: ${x}`, disabled: off, onclick: fn }, sign);
+    const all = () => { const text = h('textarea', { rows: 14, value: list().join('\n') }), d = dialog(label, f('One per line', text), [btn('Use this list', () => { const next = tidy(text.value); if (!next.length) throw new Error('Write at least one line.'); put(next, 0); d.close(); }, '.primary')]); text.focus(); };
+    return h('div.choicelist', { role: 'group', 'aria-label': label, 'data-list': key }, h('span', null, label), list().map((x, i) => h('div', null, h('input', { value: x, 'aria-label': `${one} ${i + 1}`,
+      oninput: e => { const v = e.target.value.trim(), bad = !v || list().some((y, j) => j !== i && y === v); e.target.setAttribute('aria-invalid', String(bad)); if (bad || v === list()[i]) return; commit(() => setChoices(def, question(), key, list().map((y, j) => j === i ? v : y)), id + i); right.querySelector('.rightanswer')?.replaceChildren(...rightAnswer(question())); },
+      onblur: e => { if (e.target.getAttribute('aria-invalid') !== 'true' || !e.target.isConnected) return; toast(e.target.value.trim() ? `"${e.target.value.trim()}" is already in the list, so the earlier text is back.` : 'It needs a text, so the earlier one is back. Press × to remove it.', true); e.target.value = list()[i] ?? ''; e.target.removeAttribute('aria-invalid'); },
+      onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); insert(i + 1, fresh()); } },
+      onpaste: e => { const lines = tidy(e.clipboardData.getData('text')); if (lines.length > 1) { e.preventDefault(); insert(i + 1, ...lines); } } }),
+      small('↑', 'Move up', x, i === 0, () => swap(i, i - 1)), small('↓', 'Move down', x, i === list().length - 1, () => swap(i, i + 1)), small('×', 'Remove', x, list().length === 1, () => put(list().filter((_, j) => j !== i), Math.max(0, i - 1))))),
+      h('div.row', null, btn(`Add ${one.toLowerCase()}`, () => insert(list().length, fresh()), '.small'), CHOICES.includes(question().type) && !list().includes('Other') && btn('Add "Other"', () => insert(list().length, 'Other'), '.small'), btn('Edit as a list', all, '.small')), h('small', null, hint));
+  }
   const PANELS = {
     Question() {
       const q = question();
-      if (!q) return h('p.muted', null, 'Select a question in the form to edit it.');
+      if (!q) { const list = section().questions; return list.length ? [h('p.muted', null, 'Select a question in the form, or here, to change it.'), h('div.asked', null, list.map((x, i) => h('button', { type: 'button', onclick: () => select(i) }, h('span', null, x.label || { ...INPUTS, ...BLOCKS }[x.type]), h('small', null, { ...INPUTS, ...BLOCKS }[x.type]))))] : h('p.muted', null, `"${section().title}" is empty. Add a question or some content first.`); }
       const get = question, out = [];
       if (q.type === 'group') out.push(bind(get, 'label', 'Group heading', { hint: 'The questions below belong to this group until the next group. Empty the heading to end the group above instead.' }), bind(get, 'text', 'Description', { rows: 3 }), h('p.muted', null, 'Moving, duplicating or hiding the group does the same to its questions. Deleting it keeps them.'));
       else if (!isInput(q)) {
@@ -315,10 +337,9 @@ export async function builder(app, id) {
         out.push(bind(get, 'label', 'Question', { rows: 2, hint: 'Use {{company}}, {{name}} or a field name in double braces to insert an answer.' }),
           f('Type', h('select', { value: q.type, onchange: e => commit(() => { const x = question(); x.type = e.target.value; if (LISTS.includes(x.type)) x.options ??= ['Option 1', 'Option 2']; else delete x.options; if (x.type === 'matrix') x.columns ??= ['Poor', 'Fine', 'Great']; else delete x.columns; delete x.correct; }) }, Object.entries(INPUTS).map(([k, v]) => h('option', { value: k }, v)))),
           h('label.check', null, h('input', { type: 'checkbox', checked: !!q.required, onchange: e => commit(() => { question().required = e.target.checked; }) }), 'Required'), bind(get, 'help', 'Help text'));
-        const lines = { show: v => (v ?? []).join('\n'), parse: v => [...new Set(v.split('\n').map(x => x.trim()).filter(Boolean))] };
-        if (q.type === 'matrix') out.push(bind(get, 'options', 'Rows', { ...lines, rows: q.options.length + 1, hint: 'One per line. Each row gets one answer.' }), bind(get, 'columns', 'Columns', { ...lines, rows: (q.columns?.length ?? 0) + 1, hint: 'One per line' }));
-        if (q.type === 'rank') out.push(bind(get, 'options', 'Options to put in order', { ...lines, rows: q.options.length + 1, hint: 'One per line' }));
-        if (CHOICES.includes(q.type)) out.push(bind(get, 'options', 'Options', { rows: Math.min(12, q.options.length + 1), show: v => v.join('\n'), parse: v => [...new Set(v.split('\n').map(x => x.trim()).filter(Boolean))], hint: 'One per line. An option called Other adds a text box.' }), ...rightAnswer(q));
+        if (q.type === 'matrix') out.push(choiceList('options', 'Rows', 'Row', 'Each row gets one answer.'), choiceList('columns', 'Columns', 'Column'));
+        if (q.type === 'rank') out.push(choiceList('options', 'Options to put in order', 'Option'));
+        if (CHOICES.includes(q.type)) out.push(choiceList('options', 'Options', 'Option', 'Enter adds the next one, and you can paste a whole list. "Other" gives clients a text box.'), h('div.stack.rightanswer', null, rightAnswer(q)));
         if (['text', 'textarea', 'email', 'tel', 'url', 'number', 'sign'].includes(q.type)) out.push(bind(get, 'placeholder', 'Example answer'));
         if (['number', 'slider'].includes(q.type)) out.push(h('div.grid2', null, bind(get, 'min', 'Lowest', num), bind(get, 'max', 'Highest', num)));
         if (q.type === 'rating') out.push(h('div.grid2', null, bind(get, 'min', 'Starts at', { options: [['', '1'], ['0', '0']], show: v => v === 0 ? '0' : '', parse: v => v === '0' ? 0 : undefined }), bind(get, 'max', 'Ends at', { ...num, hint: 'Up to 10' })), h('div.grid2', null, bind(get, 'low', 'Words at the low end'), bind(get, 'high', 'Words at the high end')), h('p.muted', null, 'From 0 to 10, the results also show your Net Promoter Score.'));
@@ -370,7 +391,7 @@ export async function builder(app, id) {
   // ── Publishing ──
   const publish = async () => {
     issues = issuesOf(def);
-    if (issues.length) { show('edit'); right.scrollTop = 0; throw new Error(issues.length === 1 ? 'Fix one thing before publishing.' : `Fix ${issues.length} things before publishing.`); }
+    if (issues.length) { show('edit'); pane.go('settings'); right.scrollTop = 0; throw new Error(issues.length === 1 ? 'Fix one thing before publishing.' : `Fix ${issues.length} things before publishing.`); }
     drawRight(); await save();
     const { version } = await api('POST', `forms/${id}/publish`);
     form.versions.unshift({ version, at: new Date().toISOString() }); live = flat(def); state.textContent = savedText();
@@ -392,9 +413,10 @@ export async function builder(app, id) {
   });
   const exportJson = () => { const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(def, null, 1)], { type: 'application/json' })), download: `${form.slug}.json` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
 
+  const pane = panes(root, { form: 'Form', add: 'Add', settings: 'Settings' });
   title.textContent = def.title; state.textContent = savedText(); undoBtn.disabled = redoBtn.disabled = true;
   document.title = `${def.title} | Builder`;
-  root.append(h('div.bar', null, crumbs([['Home', '#/'], [{ guide: 'Visual Onboard', survey: 'Surveys' }[form.kind] ?? 'My Forms', '#/' + listOf(form.kind)], ...inFolder('forms', listOf(form.kind), form.folder), [title]]), state, h('span.grow'), views, phoneBtn, undoBtn, redoBtn, btn('Save', async () => { await save(); toast('Saved. Publish to make it live.'); }, '.small'), btn('Share', async () => { if (!form.versions.length) throw new Error('Publish the form first.'); shareForm({ ...await api('GET', 'forms/' + id), title: def.title }); }, '.small'), btn('Versions', history, '.small'), btn('Upload a sheet', async () => { await save(); sheetImport({ form: id, kind: form.kind }, fromSheet); }, '.small'), btn('Export', exportAs, '.small'),
-    btn(form.kind === 'guide' ? 'Open live page' : 'Open live form', () => { if (!form.versions.length) throw new Error('Publish the form first.'); open(publicUrl(openPath(form)), '_blank', 'noopener'); }, '.small'), btn('Publish', publish, '.small.primary')), left, canvas, right);
+  root.append(h('div.bar', null, h('div.where', null, crumbs([['Home', '#/'], [{ guide: 'Visual Onboard', survey: 'Surveys' }[form.kind] ?? 'My Forms', '#/' + listOf(form.kind)], ...inFolder('forms', listOf(form.kind), form.folder), [title]]), state), h('div.tools', { role: 'group', 'aria-label': 'Tools' }, views, phoneBtn, undoBtn, redoBtn, btn('Save', async () => { await save(); toast('Saved. Publish to make it live.'); }, '.small'), btn('Share', async () => { if (!form.versions.length) throw new Error('Publish the form first.'); shareForm({ ...await api('GET', 'forms/' + id), title: def.title }); }, '.small'), btn('Versions', history, '.small'), btn('Upload a sheet', async () => { await save(); sheetImport({ form: id, kind: form.kind }, fromSheet); }, '.small'), btn('Export', exportAs, '.small'),
+    btn(form.kind === 'guide' ? 'Open live page' : 'Open live form', () => { if (!form.versions.length) throw new Error('Publish the form first.'); open(publicUrl(openPath(form)), '_blank', 'noopener'); }, '.small')), btn('Publish', publish, '.small.primary')), left, canvas, right, pane.bar);
   app.replaceChildren(root); show(view);
 }
