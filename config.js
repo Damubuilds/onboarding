@@ -2,7 +2,7 @@
 import { h, toast, dialog, copy, when, FONTS } from './ui.js';
 import { STATUS, CHOICES } from './rules.js';
 import { LANGUAGES } from './lang.js';
-import { api, act, btn, named, f, check, options, show, empty, table, grid, who, refresh, route, settings, isAdmin, sure, pickFile, upload, folders, download } from './admin.js';
+import { api, act, btn, named, f, check, options, show, empty, table, grid, who, refresh, route, settings, isAdmin, recoveryCode, sure, pickFile, upload, folders, download } from './admin.js';
 import { API, ROOT } from './site.js';
 
 const input = (k, label, hint, x) => f(label, h('input', { name: k, value: settings[k] ?? '', ...x }), hint);
@@ -128,7 +128,8 @@ export async function team() {
 export async function profile() {
   const me = h('form.panel.stack', { onsubmit: act(async () => { await api('PUT', 'me', Object.fromEntries(new FormData(me))); await refresh(); toast('Profile saved'); await route(); }) }, h('h2', null, 'Your details'), f('Name', h('input', { name: 'name', value: settings.me.name })), f('Email', h('input', { name: 'email', value: settings.me.email, required: true }), 'You sign in with this.'), h('div', null, h('button.btn.primary', null, 'Save')));
   const pw = h('form.panel.stack', { onsubmit: act(async () => { await api('POST', 'password', Object.fromEntries(new FormData(pw))); await refresh(); await route(); toast('Password changed. Your other devices were signed out.'); }) }, h('h2', null, 'Change password'), settings.me.setpw > Date.now() ? h('p.muted', null, 'You signed in with a link, so you can choose a new password without the old one for 15 minutes.') : f('Current password', h('input', { type: 'password', name: 'current', autocomplete: 'current-password', required: true })), f('New password', h('input', { type: 'password', name: 'next', autocomplete: 'new-password', minlength: 12, required: true }), 'At least 12 characters'), h('div', null, h('button.btn.primary', null, 'Change password')));
-  show('My profile', null, h('div.two', null, me, pw));
+  const fresh = settings.me.setpw > Date.now(), rc = h('form.panel.stack', { onsubmit: act(async () => { await recoveryCode(rc.elements.current?.value); rc.reset(); }) }, h('h2', null, 'Recovery code'), h('p.muted', null, 'Resets your password without email, from the sign-in page. A new code replaces the old one.'), !fresh && f('Current password', h('input', { type: 'password', name: 'current', autocomplete: 'current-password', required: true })), h('div', null, h('button.btn.primary', null, 'Make a recovery code')));
+  show('My profile', null, h('div.two', null, me, h('div.stack', null, pw, rc)));
 }
 const KIND = { folders: 'folders', forms: 'forms', contacts: 'contacts', responses: 'submissions', bookings: 'bookings', payments: 'payments', pages: 'pages', parts: 'headers, footers, widgets or portals', hooks: 'connections', workflows: 'workflows' };
 export async function general() {

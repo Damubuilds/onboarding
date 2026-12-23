@@ -167,30 +167,40 @@ const NAV = [
 const PARENT = { submission: 'submissions', contact: 'contacts', stats: 'forms' };
 const remembered = k => { try { return localStorage.getItem(k); } catch { return null; } };
 
+/** The button that emails a link, for the sign-in and the new-password screen. */
+const mailMe = (label, reset, email, err, sent) => h('button.btn.quiet', { type: 'button', onclick: async e => {
+  const b = e.currentTarget; err.textContent = sent.textContent = '';
+  if (!email.value.includes('@')) { err.textContent = `Type your email above, then press "${label}" again.`; return email.focus(); }
+  b.disabled = true;
+  try { await call('POST', '/api/login/link', { email: email.value, reset }); sent.textContent = `If ${email.value} has an account, a ${reset ? 'link to choose a new password' : 'sign-in link'} is on its way. It works for one hour. Check spam too.`; } catch (x) { err.textContent = x.message; } finally { b.disabled = false; }
+} }, label);
 function signIn(problem = '') {
   const pw = h('input', { type: 'password', id: 'pw', autocomplete: 'current-password', required: true }), email = h('input', { id: 'email', autocomplete: 'username' }), err = h('p.err', { role: 'alert' }, problem), sent = h('p.muted', { role: 'status' });
-  const mailMe = (label, reset) => h('button.btn.quiet', { type: 'button', onclick: async e => {
-    const b = e.currentTarget; err.textContent = sent.textContent = '';
-    if (!email.value.includes('@')) { err.textContent = `Type your email above, then press "${label}" again.`; return email.focus(); }
-    b.disabled = true;
-    try { await call('POST', '/api/login/link', { email: email.value, reset }); sent.textContent = `If ${email.value} has an account, a ${reset ? 'link to choose a new password' : 'sign-in link'} is on its way. It works for one hour. Check spam too.`; } catch (x) { err.textContent = x.message; } finally { b.disabled = false; }
-  } }, label);
   document.querySelectorAll('dialog').forEach(d => d.close());
   app.replaceChildren(h('form.login', { onsubmit: async e => {
     e.preventDefault();
     try { await call('POST', '/api/login', { email: email.value, password: pw.value }); await boot(); } catch (x) { err.textContent = x.message; pw.select(); }
   } }, h('h1', null, 'Admin sign in'), h('div.q', null, h('label', { for: 'email' }, 'Email or user name'), email), h('div.q', null, h('label', { for: 'pw' }, 'Password'), pw, check('Show password', { onchange: e => { pw.type = e.target.checked ? 'text' : 'password'; } }), err), h('button.btn.primary', null, 'Sign in'),
-    sent, mailMe('Forgot your password?', true), mailMe('Email me a sign-in link', false), h('p.muted', null, 'Are you a client? ', h('a', { href: page('portal') }, 'Go to the client portal'))));
+    sent, h('button.btn.quiet', { type: 'button', onclick: () => choosePassword('', email.value) }, 'Forgot your password?'), mailMe('Email me a sign-in link', false, email, err, sent), h('p.muted', null, 'Are you a client? ', h('a', { href: page('portal') }, 'Go to the client portal'))));
   email.focus();
 }
-/** From a reset email. The link is only used up when a password is saved, so opening it twice does no harm. */
-function choosePassword(token) {
+/** From a reset link, or from Forgot your password? with a recovery code instead. The link is only used up when a password is saved, so opening it twice does no harm. */
+function choosePassword(token, typed = '') {
+  const code = !token && h('input', { id: 'code', autocomplete: 'off', required: true }), email = h('input', { id: 'email', type: 'email', autocomplete: 'username', value: typed }), sent = h('p.muted', { role: 'status' });
   const pw = h('input', { type: 'password', id: 'pw', autocomplete: 'new-password', minlength: 12, required: true }), err = h('p.err', { role: 'alert' });
+  let proved = false;
   app.replaceChildren(h('form.login', { onsubmit: async e => {
     e.preventDefault();
-    try { if (token) await call('POST', '/api/login/token', { token }); token = ''; await call('POST', '/api/admin/password', { next: pw.value }); toast('Password saved. You are signed in.'); await boot(); } catch (x) { err.textContent = x.message; }
-  } }, h('h1', null, 'Choose a new password'), h('div.q', null, h('label', { for: 'pw' }, 'New password'), h('p.muted', null, 'At least 12 characters'), pw, check('Show password', { onchange: e => { pw.type = e.target.checked ? 'text' : 'password'; } }), err), h('button.btn.primary', null, 'Save password'), h('button.btn.quiet', { type: 'button', onclick: () => signIn() }, 'Back to sign in')));
-  pw.focus();
+    try { if (!proved) await call('POST', '/api/login/token', { token: token || code.value.trim() }); proved = true; await call('POST', '/api/admin/password', { next: pw.value }); toast('Password saved. You are signed in.'); await boot(); await recoveryCode(pw.value); } catch (x) { err.textContent = x.message; }
+  } }, h('h1', null, 'Choose a new password'), code && h('div.q', null, h('label', { for: 'code' }, 'Recovery code'), h('p.muted', null, 'The code you saved from My profile. No email needed.'), code), h('div.q', null, h('label', { for: 'pw' }, 'New password'), h('p.muted', null, 'At least 12 characters'), pw, check('Show password', { onchange: e => { pw.type = e.target.checked ? 'text' : 'password'; } }), err), h('button.btn.primary', null, 'Save password'),
+    code && h('details', null, h('summary', null, 'No recovery code?'), h('div.q', null, h('label', { for: 'email' }, 'Your email'), email), sent, mailMe('Email me a reset link', true, email, err, sent)),
+    h('button.btn.quiet', { type: 'button', onclick: () => signIn() }, 'Back to sign in')));
+  (code || pw).focus();
+}
+/** Shown once. Only its hash is kept, so it cannot be looked up later. */
+export async function recoveryCode(current) {
+  const { code } = await api('POST', 'recovery', { current }), box = h('input', { readonly: true, value: code, 'aria-label': 'Recovery code', onfocus: e => e.target.select() });
+  dialog('Save your recovery code', h('div.stack', null, h('p', null, 'If you forget your password, press "Forgot your password?" on the sign-in page and enter this code. It needs no email.'), box, h('p.muted', null, 'Keep it somewhere safe, like a password manager: whoever has it can get in. It is shown only now, works once, and replaces any older code.')), [btn('Copy code', () => copy(code), '.primary')]);
 }
 const help = () => dialog('Help', h('div.stack', null, [['Send a form to a client', 'Press Create, then Invite a client. Choose only the sections they need, and send the private link.'], ['Change a form', 'Open it in the Form Builder. Edits save on their own but clients see them only after you press Publish.'], ['Put things side by side', 'In any builder press Same line to stand something beside the one above, up to three on a line, then Left and Right to swap them. Or drag it to the left or right edge of another one. On phones they go under each other.'], ['Make a visual onboard', 'Open Visual Onboard, press New visual onboard, then Add videos or pictures. Overview shows every module and lesson as cards you can drag, rename and add to. Preview runs it exactly as a client sees it. Publish, and press Send to a client. You see which lessons each client finished.'], ['Upload questions from Excel', 'Under My Forms or Visual Onboard press From a spreadsheet, download the example, change it and upload it. To change an existing form in Excel, open it, press Export, edit the file, then press Upload a sheet.'], ['Check what clients learned', 'Open a lesson, add a choice question under the video and set its right answer. For videos you upload you can also ask that they are watched to the end.'], ['Ask for corrections', 'Open the submission, set the status to Changes requested and write what is missing. The form reopens for the client.'], ['Invite many clients at once', 'Under CRM / Contacts import a CSV or Excel file, tick the people and press Invite them. Each gets a private link.'], ['Bring back something you deleted', 'General Settings, Backup: choose a day and press Bring back what is gone. Nothing you have now is changed.'], ['Get paid', 'Add your Stripe, PayPal, Zelle or bank details under Payments, then set an amount on the form under Finish.'], ['Send email', 'Set up Email Settings (SMTP) or Google Scripts. Without one of them you copy links and send them yourself.'], ['Talk to clients', 'Everything clients write lands in the Inbox. Press Forwarding there to get it by email too.'], ['Add video, banners or web pages', 'In the Form Builder use Content on the left, or Add content page. Portals and Custom Pages have the same blocks.']].map(([t, d]) => h('div', null, h('strong', null, t), h('p', null, d))), h('p.muted', null, 'In the builder: Ctrl+Z undoes, Ctrl+Shift+Z redoes, Ctrl+D duplicates the selected question, Alt with an arrow key moves it, also left and right.')));
 
