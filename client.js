@@ -1,4 +1,4 @@
-import { h, api, toast, copy, dialog, field, theme, when, safeUrl, crumbs } from './ui.js';
+import { h, api, toast, copy, dialog, field, theme, when, safeUrl, crumbs, inLines } from './ui.js';
 import { groupOf, isInput, isCourse, watchOnly, answered, hiddenNames, openSections, checkAnswer, answers, letter, fill, zoneName, EDITABLE, STATUS } from './rules.js';
 import { links, headerBar, footerBar, brand as logo } from './parts.js';
 import { t, setLang, lang } from './lang.js';
@@ -232,7 +232,7 @@ function section(problem) {
     if (bad.length) { nodes.get(bad[0].name).querySelector('input, select, textarea, button')?.focus(); return toast(t(bad.length === 1 ? 'One answer needs another look.' : '{n} answers need another look.', { n: bad.length }), true); }
     if (open() && !S.done.includes(s.id)) S.done.push(s.id);
     last && open() && watchOnly(S.def) ? finish() : go(at + 1);
-  }) }, rest.length > 0 && h('div.card', null, lead && asks && isInput(rest[0]) && h('header.asks', null, h('h2', null, t('Questions about this lesson')), s.questions.some(q => q.checked) && h('p.help', null, t('Your answers are checked before you go on.'))), rest.map(draw)),
+  }) }, rest.length > 0 && h('div.card', null, lead && asks && isInput(rest[0]) && h('header.asks', null, h('h2', null, t('Questions about this lesson')), s.questions.some(q => q.checked) && h('p.help', null, t('Your answers are checked before you go on.'))), inLines(rest, draw)),
   open() && !S.done.includes(s.id) && s.questions.some(mustWatch) && h('p.help.mustwatch', { style: 'margin-top:14px' }, t('Watch the video to the end to finish this lesson.')),
   h('div.go', null, at > 0 && h('button.btn', { type: 'button', onclick: () => go(at - 1) }, t('Back')), asks && open() && h('button.btn', { type: 'button', onclick: async () => { if (await save()) toast(t('Saved. You can close this page and come back with the same link.')); } }, t('Save')),
     h('button.btn.primary', null, (last ? '' : S.def.design.nextLabel) || t(!open() ? last ? 'Back to the end' : 'Next lesson' : only ? last ? 'Finish' : 'Mark complete and continue' : last ? 'Review answers' : asks ? 'Save and continue' : 'Continue'))));

@@ -164,6 +164,45 @@ export function answerText(q, data, files = []) {
   return Array.isArray(v) ? v.map(label).join(', ') : label(String(v));
 }
 
+/** The most that can stand on one line. */
+const PER_LINE = 3;
+const fits = (line, items) => [...line, ...items].every(q => q.type !== 'group') && line.length + items.length <= PER_LINE;
+/** Questions or blocks as the lines people see. One marked beside stands on the line of the one before it; a group heading has a line to itself. */
+export function linesOf(list) {
+  const out = [];
+  for (const q of list ?? []) {
+    const line = out.at(-1); // half: how custom pages first kept two blocks side by side
+    if (line && fits(line, [q]) && (q.beside || (q.half && line.length === 1 && line[0].half && !line[0].beside))) line.push(q); else out.push([q]);
+  }
+  return out;
+}
+/** How many items move with item i: a named group takes the questions under it. */
+export const spanOf = (list, i) => { let n = 1; if (list[i]?.type === 'group' && list[i].label?.trim()) while (i + n < list.length && list[i + n].type !== 'group') n++; return n; };
+function saveLines(list, lines) {
+  list.splice(0, list.length, ...lines.flat());
+  for (const line of lines) for (const [i, q] of line.entries()) { delete q.half; if (i) q.beside = true; else delete q.beside; }
+}
+/** Whether another item (the one being dragged, if it is known) can stand beside this one. */
+export const canJoin = (list, at, item) => { const line = linesOf(list).find(l => l.includes(at)).filter(q => q !== item); return at !== item && fits(line, [item ?? {}]); };
+/** Takes items out of a list and leaves the other lines as they were. */
+export const takeOut = (list, items) => saveLines(list, linesOf(list).map(l => l.filter(q => !items.includes(q))).filter(l => l.length));
+/** Puts items, new or already in the list, to the 'left' or 'right' of one on its line, or on lines of their own 'above' or 'below' it. Without that one they go to the end. Returns the new place of the first. */
+export function putIn(list, items, at, side) {
+  const own = linesOf(items), lines = linesOf(list).map(l => l.filter(q => !items.includes(q))).filter(l => l.length), y = lines.findIndex(l => l.includes(at)), line = lines[y], after = side === 'right' || side === 'below';
+  if (line && (side === 'left' || side === 'right') && fits(line, items)) line.splice(line.indexOf(at) + after, 0, ...items);
+  else lines.splice(line ? y + after : lines.length, 0, ...own);
+  saveLines(list, lines); return list.indexOf(items[0]);
+}
+/** What pressing Up, Down, Left, Right or Same line does to item i, as the arguments for putIn. null: there is nowhere to go. */
+export function stepOf(list, i, way) {
+  const items = list.slice(i, i + spanOf(list, i)), lines = linesOf(list), y = lines.findIndex(l => l.includes(list[i])), line = lines[y], x = line.indexOf(list[i]), next = i + items.length, above = lines[y - 1];
+  const go = (at, side) => at ? [items, at, side] : null;
+  if (way === 'left' || way === 'right') return go(line[x + (way === 'left' ? -1 : 1)], way);
+  if (way === 'same') return line.length === 1 && above && fits(above, items) ? go(above.at(-1), 'right') : null;
+  if (line.length > 1) return go(line.find(q => q !== list[i]), way === 'up' ? 'above' : 'below'); // out of the line first
+  return way === 'up' ? go(above?.[0], 'above') : next < list.length ? go(list[next + spanOf(list, next) - 1], 'below') : null;
+}
+
 /** The group a question sits in, if any. */
 export function groupOf(section, index) {
   for (let i = index; i >= 0; i--) if (section.questions[i].type === 'group') return section.questions[i].label?.trim() ? section.questions[i] : null;

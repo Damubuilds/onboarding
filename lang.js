@@ -80,6 +80,7 @@ const WORDS = {
   'Email me a link': ['Enviarme un enlace', 'M’envoyer un lien'], 'Check your email. If the address is right, a link is on its way.': ['Revisa tu correo. Si la dirección es correcta, el enlace va en camino.', 'Consultez vos e-mails. Si l’adresse est correcte, un lien arrive.'],
   'Choose a password': ['Elige una contraseña', 'Choisissez un mot de passe'], 'Save password': ['Guardar contraseña', 'Enregistrer le mot de passe'],
   'Your forms': ['Tus formularios', 'Vos formulaires'], 'Open': ['Abrir', 'Ouvrir'], 'Continue': ['Continuar', 'Continuer'],
+  'Your bookings': ['Tus citas', 'Vos rendez-vous'], 'Requested': ['Solicitada', 'Demandé'], 'Confirmed': ['Confirmada', 'Confirmé'], 'Declined': ['Rechazada', 'Refusé'],
   'Your payments': ['Tus pagos', 'Vos paiements'], 'No payments yet.': ['Aún no hay pagos.', 'Aucun paiement pour le moment.'], 'paid': ['pagado', 'payé'], 'pending': ['pendiente', 'en attente'], 'refunded': ['reembolsado', 'remboursé'],
   'Your files': ['Tus archivos', 'Vos fichiers'], 'No files yet.': ['Aún no hay archivos.', 'Aucun fichier pour le moment.'],
   'Your details': ['Tus datos', 'Vos informations'], 'Save details': ['Guardar datos', 'Enregistrer'], 'Details saved': ['Datos guardados', 'Informations enregistrées'], 'Leave the password empty to keep the current one.': ['Deja la contraseña vacía para conservar la actual.', 'Laissez le mot de passe vide pour garder l’actuel.'], 'Current password': ['Contraseña actual', 'Mot de passe actuel'],

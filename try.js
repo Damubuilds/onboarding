@@ -40,7 +40,7 @@ export const tryPortal = state => async (method, url, body) => {
       ...(i % 3 === 2 ? { slug: 'try' } : { token: 'try' + i, status: i % 3 ? 'submitted' : 'draft', finished: i % 3 === 1, done: i % 3 ? Array.from({ length: x.sections || 1 }, (_, n) => 's' + n) : ['s0'], updated: ago(i + 1), submitted: i % 3 ? ago(i + 1) : null }) });
     return copy({ name: 'Ada Example', email: 'ada@example.com', company: 'Example Company', phone: '', portal: { title: def.title, welcome: def.welcome, pages: portalPages(def), widgets: look.parts.widgets },
       library: (forms.length ? forms.slice(0, 12) : [{ title: 'Your first form', sections: 3 }, { kind: 'guide', title: 'Your first visual onboard', sections: 4 }]).map(item),
-      messages: [{ kind: 'agency', text: 'Welcome! Write to us here at any time.', at: ago(2) }], menu: [], payments: [{ amount: '$250.00', status: 'paid', at: ago(3) }], files: [{ id: 0, name: 'logo.png', size: 48000, token: 'try' }] });
+      messages: [{ kind: 'agency', text: 'Welcome! Write to us here at any time.', at: ago(2) }], menu: [], bookings: [{ title: 'Kick-off call', starts: ago(-3), minutes: 30, status: 'Confirmed' }], payments: [{ amount: '$250.00', status: 'paid', at: ago(3) }], files: [{ id: 0, name: 'logo.png', size: 48000, token: 'try' }] });
   }
   if (url.endsWith('/logout') || url.endsWith('/login')) return {};
   return stop('This is a preview. In the real portal this works for your client.');

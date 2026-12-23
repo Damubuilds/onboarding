@@ -2,7 +2,7 @@
 import { h, toast, copy, FONTS, theme } from './ui.js';
 import { LOOKS, FIELDS, PAGE_BLOCKS, PORTAL_BLOCKS, PLACING, portalPages } from './blocks.js';
 import { bands } from './messages.js';
-import { WIDGETS, copyName } from './rules.js';
+import { WIDGETS, copyName, linesOf, stepOf, putIn, takeOut } from './rules.js';
 import { LANGUAGES } from './lang.js';
 import { headerBar, footerBar, widgetBox, SLOTS, ITEMS, SOCIAL } from './parts.js';
 import { api, act, btn, named, f, check, options, pickFile, upload, show, empty, table, grid, publicUrl, settings, sure, folders, inFolder, dragRow, cards, layoutButton, cardList } from './admin.js';
@@ -43,15 +43,20 @@ function rowList(list, draw, redraw, label, make) {
   btn(`Add ${label.toLowerCase()}`, () => { list.push(make()); paint(); redraw(); }, '.small'));
   paint(); return box;
 }
+/** Up and Down, and Same line to stand beside the one above; on a shared line Left and Right. */
+export const moveButtons = (list, i, what, go) => { const shared = linesOf(list).find(l => l.includes(list[i])).length > 1;
+  return [['up', 'Up'], ['down', 'Down'], ...shared ? [['left', 'Left'], ['right', 'Right']] : [['same', 'Same line', 'Put it beside the one above, up to three on a line']]].filter(([way]) => way !== 'same' || (i && list[i].type !== 'group'))
+    .map(([way, label, title]) => h('button.btn.small', { type: 'button', disabled: !stepOf(list, i, way), title, 'aria-label': `${label}: ${what}`, onclick: () => go(way) }, label)); };
 let openBlock; // the one block whose settings show; the others are one line each
 /** Content you can add, order and edit. change(fn, key) runs an edit; without a key it was more than typing. */
 export function blockEditor(list, kinds, { widgets = [], forms = [], placing }, change) {
   const box = h('div.stack'), from = { widgets: Object.fromEntries(widgets.map(w => [w.id, w.name])), forms: Object.fromEntries(forms.map(x => [x.slug, x.title])) }; let moving = null;
   const edit = fn => { change(fn); paint(); };
-  const fields = x => { const b = binder(x, null, change); return h('div.stack', null, [...(FIELDS[x.type] ?? [['label', 'Heading']]), ...(placing ?? [])].map(([key, label, o = {}]) => [b(key, label, o.from ? { ...o, options: { '': 'Choose one', ...from[o.from] } } : o), o.upload && b.file(key, 'Upload a file', o.upload, paint)])); };
-  const paint = () => box.replaceChildren(...list.map((x, i) => h('div.rowitem', { ondragover: e => moving !== null && e.preventDefault(), ondrop: e => { if (moving === null) return; e.preventDefault(); e.stopPropagation(); const at = moving; moving = null; edit(() => list.splice(i, 0, ...list.splice(at, 1))); } },
-    h('div.row', null, h('span.grip', { draggable: 'true', ondragstart: e => { moving = i; e.dataTransfer.setData('text/plain', 'block'); }, ondragend: () => { moving = null; } }, 'Drag'), h('button.blockname', { type: 'button', 'aria-expanded': String(x === openBlock), onclick: () => { openBlock = x === openBlock ? null : x; paint(); } }, h('strong', null, kinds[x.type] ?? x.type), x.label && h('small', null, x.label)), h('span.grow'),
-      [i > 0 && btn('Up', () => edit(() => list.splice(i - 1, 0, ...list.splice(i, 1))), '.small'), i < list.length - 1 && btn('Down', () => edit(() => list.splice(i + 1, 0, ...list.splice(i, 1))), '.small'), btn('Copy', () => edit(() => list.splice(i + 1, 0, structuredClone(x))), '.small'), btn('Remove', () => edit(() => list.splice(i, 1)), '.small')].map(y => y && named(y, x.label || kinds[x.type]))), x === openBlock && fields(x))),
+  const fields = x => { const b = binder(x, null, change); return h('div.stack', null, [...(FIELDS[x.type] ?? [['label', 'Heading']]), ...(x.beside ? [] : placing ?? [])].map(([key, label, o = {}]) => [b(key, label, o.from ? { ...o, options: { '': 'Choose one', ...from[o.from] } } : o), o.upload && b.file(key, 'Upload a file', o.upload, paint)]), placing && x.beside && h('p.muted', null, 'Width, space and background are set on the first block of this line.')); };
+  const paint = () => box.replaceChildren(...list.map((x, i) => h(x.beside ? 'div.rowitem.beside' : 'div.rowitem', { ondragover: e => moving !== null && e.preventDefault(), ondrop: e => { if (moving === null) return; e.preventDefault(); e.stopPropagation(); const at = moving; moving = null; edit(() => putIn(list, [list[at]], x, at < i ? 'below' : 'above')); } },
+    h('div.row', null, h('span.grip', { draggable: 'true', ondragstart: e => { moving = i; e.dataTransfer.setData('text/plain', 'block'); }, ondragend: () => { moving = null; } }, 'Drag'), h('button.blockname', { type: 'button', 'aria-expanded': String(x === openBlock), onclick: () => { openBlock = x === openBlock ? null : x; paint(); } }, h('strong', null, kinds[x.type] ?? x.type), x.label && h('small', null, x.label), x.beside && h('small', null, 'Same line as the one above')), h('span.grow'),
+      moveButtons(list, i, x.label || kinds[x.type], way => edit(() => putIn(list, ...stepOf(list, i, way)))),
+      [btn('Copy', () => edit(() => putIn(list, [structuredClone(x)], x, 'below')), '.small'), btn('Remove', () => edit(() => takeOut(list, [x])), '.small')].map(y => named(y, x.label || kinds[x.type]))), x === openBlock && fields(x))),
   h('select', { 'aria-label': 'Add content', onchange: e => { const type = e.target.value; if (type) edit(() => { list.push(openBlock = { type, ...FRESH[type] }); }); } }, h('option', { value: '' }, 'Add content'), options(kinds)));
   paint(); return box;
 }
@@ -178,12 +183,12 @@ export const portals = library({ kind: 'portal', hash: 'portals', title: 'Client
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 // ── Custom pages ──────────────────────────────────────────────
-const SAMPLE = '[Replace: ', sample = what => `${SAMPLE}${what}]`, half = (label, text) => ({ type: 'note', label, text, half: true });
+const SAMPLE = '[Replace: ', sample = what => `${SAMPLE}${what}]`, words = (label, text, beside) => ({ type: 'note', label, text, ...(beside && { beside }) });
 const TEMPLATES = {
-  Welcome: ['A warm start for a new client: what happens next and how to reach you.', () => [{ type: 'banner', label: `Welcome to ${settings.agency || 'our agency'}`, text: sample('one sentence on what you will do together'), wide: 'full', space: 'none', height: 'tall', align: 'center' }, half('What happens first', sample('the first two or three steps')), half('What we need from you', sample('files, access or answers')), { type: 'video', label: 'A short hello', url: '' }, { type: 'contact', label: 'Questions? Write to us', fill: 'tint', space: 'large' }]],
-  'Services and prices': ['What you offer, what is included and what it costs, with a form to begin.', () => [{ type: 'banner', label: 'Services and prices', text: sample('who this is for'), wide: 'full', space: 'none' }, ...['First', 'Second', 'Third', 'Fourth'].map(x => half(`${x} service`, `${sample('what is included')}\n\n**${sample('price')}**`)), { type: 'form', label: 'Ready to start?', text: sample('what happens after they send it'), slug: '', fill: 'tint', space: 'large' }]],
+  Welcome: ['A warm start for a new client: what happens next and how to reach you.', () => [{ type: 'banner', label: `Welcome to ${settings.agency || 'our agency'}`, text: sample('one sentence on what you will do together'), wide: 'full', space: 'none', height: 'tall', align: 'center' }, words('What happens first', sample('the first two or three steps')), words('What we need from you', sample('files, access or answers'), true), { type: 'video', label: 'A short hello', url: '' }, { type: 'contact', label: 'Questions? Write to us', fill: 'tint', space: 'large' }]],
+  'Services and prices': ['What you offer, what is included and what it costs, with a form to begin.', () => [{ type: 'banner', label: 'Services and prices', text: sample('who this is for'), wide: 'full', space: 'none' }, ...['First', 'Second', 'Third', 'Fourth'].map((x, i) => words(`${x} service`, `${sample('what is included')}\n\n**${sample('price')}**`, i % 2 === 1)), { type: 'form', label: 'Ready to start?', text: sample('what happens after they send it'), slug: '', fill: 'tint', space: 'large' }]],
   Video: ['One video in the middle, a few words and the next step.', () => [{ type: 'banner', label: sample('the title of the video'), height: 'slim', align: 'center' }, { type: 'video', url: '', space: 'large' }, { type: 'note', label: 'What you will see', text: sample('two or three sentences') }, { type: 'form', label: 'Next step', slug: '', fill: 'tint' }]],
-  Contact: ['A message form that lands in your Inbox, with your address and hours beside it.', () => [{ type: 'banner', label: 'Contact us', text: sample('how fast you reply'), wide: 'full', space: 'none' }, { type: 'contact', label: 'Send a message', half: true, space: 'large' }, half('Visit or call', sample('address, phone and opening hours'))]],
+  Contact: ['A message form that lands in your Inbox, with your address and hours beside it.', () => [{ type: 'banner', label: 'Contact us', text: sample('how fast you reply'), wide: 'full', space: 'none' }, { type: 'contact', label: 'Send a message', space: 'large' }, words('Visit or call', sample('address, phone and opening hours'), true)]],
   Blank: ['An empty page with only its title.', () => []],
 };
 const safeColour = c => /^#[0-9a-f]{6}$/i.test(c ?? '') ? c : '#dc2626';
@@ -231,7 +236,7 @@ export async function pages(id) {
     Design() {
       const m = binder(p.meta, draw);
       return [h('div.grid2', null, m('background', 'Background', { type: 'color', value: '#ffffff' }), m('primary', 'Main colour', { type: 'color', value: settings.primary || '#dc2626' })), m('width', 'Content width in pixels', { number: true, placeholder: '900', hint: '480 to 1200' }), m('showTitle', 'Show the page title at the top', { type: 'checkbox' }), h('div.grid2', null, m('header', 'Header', { options: pick({ '': 'Your logo or name', none: 'None' }, hs) }), m('footer_id', 'Footer', { options: pick({ '': 'None' }, fs) })),
-        h('p.muted', null, 'Width, spacing, background and two columns are set on each block, under Content.')];
+        h('p.muted', null, 'Width, spacing and background are set on each block, under Content. Same line puts up to three beside each other.')];
     },
     Settings() {
       const m = binder(p.meta, draw);

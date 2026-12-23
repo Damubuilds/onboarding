@@ -1,5 +1,5 @@
 // DOM helpers and the one question renderer used by both the client portal and the builder.
-import { INPUTS, fill, otherKey, answered } from './rules.js';
+import { INPUTS, fill, otherKey, answered, linesOf } from './rules.js';
 import { widgetBox, embedUrl, links } from './parts.js';
 import { t } from './lang.js';
 import { API, page, key } from './site.js';
@@ -20,6 +20,9 @@ export function h(tag, props, ...kids) {
   if (props?.value != null && name === 'select') el.value = props.value;
   return el;
 }
+
+/** Draws a list in its lines: items on one line stand side by side, and under each other on a phone. */
+export const inLines = (list, draw) => linesOf(list).flatMap(l => { const els = l.map(draw).filter(Boolean); return els.length > 1 ? h('div.line', null, els) : els; });
 
 /** Where you are: [name, address or function] from the top down; the last one is this page. */
 export const crumbs = list => { list = list.filter(Boolean); return list.length > 1 && h('nav.crumbs', { 'aria-label': t('You are here') }, list.map(([name, to], i) => i === list.length - 1 ? name instanceof Node ? name : h('span', { 'aria-current': 'page' }, name)
@@ -169,7 +172,7 @@ function block(q, ctx) {
   else if (q.type === 'pdf') body = h('div', null, frame(url), h('a', { href: url, target: '_blank', rel: 'noopener' }, t('Open the PDF in a new tab')));
   // Your own pages and forms are drawn by this app, so they need no sandbox; an uploaded file never gets this site's rights
   else if (q.type === 'embed') body = h('div', null, frame(embedUrl(url) || url, /^\/[pfc]\//.test(link) ? null : link.startsWith('/') ? 'allow-scripts allow-forms' : 'allow-scripts allow-same-origin allow-forms allow-popups'), h('p.openlink', null, h('a', { href: url, target: '_blank', rel: 'noopener' }, t('Open in a new tab'))));
-  return body && h(`div.q.block${['medium', 'small'].includes(q.size) ? '.' + q.size : ''}`, { 'data-name': q.name }, q.label ? h('h3', null, heading) : ctx.label, h('div.control', null, body));
+  return body && h(`div.q.block${['medium', 'small'].includes(q.size) ? '.' + q.size : ''}${['center', 'right'].includes(q.align) ? '.' + q.align : ''}`, { 'data-name': q.name }, q.label ? h('h3', null, heading) : ctx.label, h('div.control', null, body));
 }
 
 /** ctx: { data, client, files, token, label?, builder?, change(name, value), upload(q, fileList), removeFile(q, id) } */

@@ -1,19 +1,19 @@
 // Content blocks: what each one can be set to, and the pages a client portal has. Shared by the server and every builder.
 import { BLOCKS, isInput, isCourse } from './rules.js';
 
-const SIZE = { options: { '': 'Full width', medium: 'Medium', small: 'Small' } }, HEAD = ['label', 'Heading'], LINK = { placeholder: 'https:// or /f/form-name, /c/visual-onboard-name or /p/page-name' };
+const SIZE = { options: { '': 'Full width', medium: 'Medium', small: 'Small' } }, HEAD = ['label', 'Heading'], SIDE = ['align', 'Position', { options: { '': 'Left', center: 'Centre', right: 'Right' } }], LINK = { placeholder: 'https:// or /f/form-name, /c/visual-onboard-name or /p/page-name' };
 /** [key, label, options] for every setting of a block. upload: also offer a file picker for that key. */
 export const FIELDS = {
-  note: [HEAD, ['text', 'Text', { rows: 6 }]],
+  note: [HEAD, ['text', 'Text', { rows: 6 }], SIDE],
   banner: [HEAD, ['text', 'Text', { rows: 3 }], ['tone', 'Colour', { options: { '': 'Your main colour', dark: 'Dark', light: 'Light', own: 'The colour below' } }], ['background', 'Own colour', { type: 'color' }],
     ['image', 'Picture behind the text', { placeholder: 'https:// or upload', upload: 'image/*' }], ['align', 'Text position', { options: { '': 'Left', center: 'Centre' } }], ['height', 'Height', { options: { '': 'Normal', slim: 'Slim', tall: 'Tall' } }],
     ['buttonLabel', 'Button text'], ['buttonUrl', 'Button link', LINK]],
-  image: [HEAD, ['url', 'Picture link', { placeholder: 'https:// or upload', upload: 'image/*' }], ['help', 'Description for screen readers'], ['size', 'Size', SIZE], ['link', 'Opens this link when clicked', LINK]],
-  video: [HEAD, ['url', 'Video link', { placeholder: 'https://', hint: 'YouTube, Vimeo, Loom, Google Drive or a direct video link.', upload: 'video/*' }], ['size', 'Size', SIZE], ['ratio', 'Shape', { options: { '': 'Wide, 16:9', '9/16': 'Tall, 9:16', '1/1': 'Square', '4/3': 'Classic, 4:3' } }],
+  image: [HEAD, ['url', 'Picture link', { placeholder: 'https:// or upload', upload: 'image/*' }], ['help', 'Description for screen readers'], ['size', 'Size', SIZE], SIDE, ['link', 'Opens this link when clicked', LINK]],
+  video: [HEAD, ['url', 'Video link', { placeholder: 'https://', hint: 'YouTube, Vimeo, Loom, Google Drive or a direct video link.', upload: 'video/*' }], ['size', 'Size', SIZE], SIDE, ['ratio', 'Shape', { options: { '': 'Wide, 16:9', '9/16': 'Tall, 9:16', '1/1': 'Square', '4/3': 'Classic, 4:3' } }],
     ['autoplay', 'Start on its own, without sound', { type: 'checkbox' }], ['loop', 'Play again at the end', { type: 'checkbox' }], ['plain', 'Hide the player buttons', { type: 'checkbox' }], ['mustWatch', 'Must be watched to the end (uploaded videos)', { type: 'checkbox' }], ['poster', 'Cover picture for uploaded videos', { placeholder: 'https:// or upload', upload: 'image/*' }]],
   audio: [HEAD, ['url', 'Audio link', { placeholder: 'https:// or upload', upload: 'audio/*' }]],
   pdf: [HEAD, ['url', 'PDF link', { placeholder: 'https:// or upload', upload: '.pdf' }], ['height', 'Height in pixels', { type: 'number' }]],
-  embed: [HEAD, ['url', 'Page address or embed code', { rows: 3, placeholder: 'https://… or <iframe src="…">', hint: 'Some sites refuse to be shown inside another page. A link to open it is always added.' }], ['size', 'Size', SIZE], ['height', 'Height in pixels', { type: 'number' }]],
+  embed: [HEAD, ['url', 'Page address or embed code', { rows: 3, placeholder: 'https://… or <iframe src="…">', hint: 'Some sites refuse to be shown inside another page. A link to open it is always added.' }], ['size', 'Size', SIZE], SIDE, ['height', 'Height in pixels', { type: 'number' }]],
   html: [HEAD, ['html', 'HTML', { rows: 8, code: true, hint: 'Paste any embed or script. It runs in a sandbox: it cannot read answers or sign-ins.' }], ['css', 'CSS', { rows: 3, code: true }], ['js', 'JavaScript', { rows: 3, code: true }], ['height', 'Height in pixels', { type: 'number', hint: 'Empty fits the content' }]],
   widget: [HEAD, ['widget', 'Saved widget', { from: 'widgets', number: true, hint: 'Make and edit these under Widgets.' }]],
   form: [HEAD, ['text', 'Text', { rows: 2 }], ['slug', 'Form', { from: 'forms' }], ['buttonLabel', 'Button text', { placeholder: 'Start' }], ['inside', 'Show the form right here instead of a button', { type: 'checkbox' }]],
@@ -23,13 +23,13 @@ export const FIELDS = {
 const { group, ...CONTENT } = BLOCKS; // eslint-disable-line no-unused-vars
 export { CONTENT };
 /** Parts of a portal that show the signed-in client their own things. */
-export const PLACES = { library: 'Library: forms, surveys and visual onboards', forms: 'Library, forms and surveys only', guides: 'Library, visual onboards only', messages: 'Messages with you', payments: 'Their payments', files: 'Their files', profile: 'Their details and password' };
+export const PLACES = { library: 'Library: forms, surveys and visual onboards', forms: 'Library, forms and surveys only', guides: 'Library, visual onboards only', messages: 'Messages with you', bookings: 'Their bookings', payments: 'Their payments', files: 'Their files', profile: 'Their details and password' };
 export const PORTAL_BLOCKS = { ...PLACES, ...CONTENT, form: 'Link to a form' };
 export const PAGE_BLOCKS = { ...CONTENT, form: 'Form', contact: 'Message form' };
 
 const COLOURS = { '': 'None', tint: 'Light shade of your main colour', main: 'Your main colour', dark: 'Dark', own: 'The colour below' };
-/** How a block of a custom page sits on the screen. */
-export const PLACING = [['half', 'Half width, beside the next block', { type: 'checkbox' }], ['wide', 'Width', { options: { '': 'Content width', full: 'Whole screen' } }], ['space', 'Space above and below', { options: { '': 'Normal', none: 'None', large: 'Large' } }], ['fill', 'Background', { options: COLOURS }], ['fillColour', 'Own background colour', { type: 'color' }]];
+/** How a line of a custom page sits on the screen. Kept on its first block. */
+export const PLACING = [['wide', 'Width', { options: { '': 'Content width', full: 'Whole screen' } }], ['space', 'Space above and below', { options: { '': 'Normal', none: 'None', large: 'Large' } }], ['fill', 'Background', { options: COLOURS }], ['fillColour', 'Own background colour', { type: 'color' }]];
 /** [[widget 3]] and [[form name]] split a page, so those run outside its sandbox. */
 export function pageParts(html) {
   const bits = html.split(/\[\[\s*(widget|form)\s+([\w-]+)\s*\]\]/), out = [];
@@ -38,7 +38,7 @@ export function pageParts(html) {
 }
 
 export const LOOKS = { '': 'Simple, light', course: 'Visual onboard: dark, with a player and lesson list' };
-const START_PAGES = [['home', 'Library', ['library', 'files']], ['messages', 'Messages', ['messages']], ['payments', 'Payments', ['payments']], ['details', 'My details', ['profile']]];
+const START_PAGES = [['home', 'Library', ['library', 'bookings', 'files']], ['messages', 'Messages', ['messages']], ['payments', 'Payments', ['payments']], ['details', 'My details', ['profile']]];
 /** The pages of a portal. Portals saved before there were pages become one page with what they showed. */
 export const portalPages = def => def.pages?.length ? def.pages
   : def.show ? [{ id: 'home', title: 'Home', blocks: [...def.show, 'messages'].map(type => ({ type })).concat((def.widgets ?? []).map(widget => ({ type: 'widget', widget }))) }]

@@ -1,5 +1,5 @@
-import { h, toast, dialog, field, theme, when, size, safeUrl, FONTS, crumbs } from './ui.js';
-import { isCourse, INPUTS, BLOCKS, CHOICES, LISTS, OPS, isInput, letter, issuesOf, valuesOf, rulesOf, groupOf, setChoices } from './rules.js';
+import { h, toast, dialog, field, theme, when, size, safeUrl, FONTS, crumbs, inLines } from './ui.js';
+import { isCourse, INPUTS, BLOCKS, CHOICES, LISTS, OPS, isInput, letter, issuesOf, valuesOf, rulesOf, groupOf, setChoices, spanOf, putIn, takeOut, stepOf, canJoin } from './rules.js';
 import { LANGUAGES } from './lang.js';
 import { headerBar, footerBar, embedUrl } from './parts.js';
 import { api, act, btn, named, f, publicUrl, openPath, pickFile, upload, settings, shareForm, sheetImport, download, inFolder, listOf } from './admin.js';
@@ -7,7 +7,7 @@ import { CONTENT, FIELDS, LOOKS, lessonOf, sectionsOf, coverOf, applySettings, q
 import { tryForm, lookOf } from './try.js';
 import { page } from './site.js';
 import { hero, tabs, glance, lessonsPanel, lessonsText, labelOf, length, modules } from './course.js';
-import { blockEditor, panes } from './studio.js';
+import { blockEditor, panes, moveButtons } from './studio.js';
 import { content } from './messages.js';
 
 /** Sets of questions that are ready to use. */
@@ -16,8 +16,8 @@ const PRESETS = {
   score: ['0 to 10 score', [{ type: 'rating', label: 'How likely are you to recommend us?', min: 0, max: 10, low: 'Not at all likely', high: 'Very likely' }]],
   agree: ['Agreement grid', [{ type: 'matrix', label: 'How much do you agree?', options: ['Communication is clear', 'Work arrives on time'], columns: ['Disagree', 'Neutral', 'Agree'] }]],
   consent: ['Agree to terms', [{ type: 'checkbox', label: 'Terms', options: ['I have read and agree to the terms'], required: true }]],
-  person: ['Contact details', [{ type: 'group', label: 'Contact details' }, { type: 'text', label: 'Full name', required: true }, { type: 'email', label: 'Email', required: true }, { type: 'tel', label: 'Phone' }]],
-  address: ['Address', [{ type: 'group', label: 'Address' }, { type: 'text', label: 'Street and number' }, { type: 'text', label: 'City' }, { type: 'text', label: 'State or region' }, { type: 'text', label: 'Postal code' }, { type: 'text', label: 'Country' }]],
+  person: ['Contact details', [{ type: 'group', label: 'Contact details' }, { type: 'text', label: 'Full name', required: true }, { type: 'email', label: 'Email', required: true }, { type: 'tel', label: 'Phone', beside: true }]],
+  address: ['Address', [{ type: 'group', label: 'Address' }, { type: 'text', label: 'Street and number' }, { type: 'text', label: 'City' }, { type: 'text', label: 'State or region', beside: true }, { type: 'text', label: 'Postal code' }, { type: 'text', label: 'Country', beside: true }]],
 };
 /** What a new lesson can be, and what it starts with. */
 const LESSONS = {
@@ -75,7 +75,7 @@ export async function builder(app, id) {
     touched(); draw();
   }
   const keys = e => {
-    if (e.altKey && /^Arrow(Up|Down)$/.test(e.key) && view === 'edit' && question() && !e.target.closest('input, textarea, select, [contenteditable]')) { e.preventDefault(); return e.key === 'ArrowUp' ? move(qi, qi - 1) : below(qi); }
+    if (e.altKey && /^Arrow(Up|Down|Left|Right)$/.test(e.key) && view === 'edit' && question() && !e.target.closest('input, textarea, select, [contenteditable]')) { e.preventDefault(); const way = e.key.slice(5).toLowerCase(); return shift(qi, way) || (way === 'left' && shift(qi, 'same')); }
     if (!(e.ctrlKey || e.metaKey) || e.target.closest('input, textarea, [contenteditable]') || document.querySelector('dialog[open]')) return;
     if (e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? step(redo, undo) : step(undo, redo); }
     if (e.key.toLowerCase() === 'd' && view === 'edit' && question()) { e.preventDefault(); duplicate(qi); }
@@ -86,6 +86,7 @@ export async function builder(app, id) {
   addEventListener('hashchange', () => leave?.(), { once: true });
 
   // ── Editing ──
+  let dragged = null; // the item being dragged; the browser hides what is dragged until it is dropped
   /** Opens a section at its top. */
   const goTo = i => { si = i; select(-1, 'Section'); pane.go('form'); canvas.scrollTop = 0; scrollTo(0, 0); };
   /** After adding something: the form comes forward and the new part into sight. */
@@ -98,8 +99,10 @@ export async function builder(app, id) {
   const sectionId = () => { let n = def.sections.length; while (def.sections.some(s => s.id === 's' + n)) n++; return 's' + n; };
   /** Puts new items in a list one by one, so each gets a field name of its own. */
   const place = (list, at, items) => { for (const [n, x] of items.entries()) list.splice(at + n, 0, { ...structuredClone(x), name: nameFor(x.label || { ...INPUTS, ...BLOCKS }[x.type]), label: x.label ?? '' }); };
-  function add(type, index = qi < 0 ? section().questions.length : qi + 1) {
-    if (PRESETS[type]) { commit(() => { place(section().questions, index, PRESETS[type][1]); qi = index; tab = 'Question'; }); return reveal(); }
+  /** New items to the open section, next to the item 'at', or at the end without one. */
+  const insert = (items, at, side = 'below') => { const list = section().questions, n = list.length; place(list, n, items); qi = putIn(list, list.slice(n), at, side); tab = 'Question'; };
+  function add(type, at = question(), side) {
+    if (PRESETS[type]) { commit(() => insert(PRESETS[type][1], at, side)); return reveal(); }
     const label = { ...INPUTS, ...BLOCKS }[type], q = { type, name: nameFor(label), label: isInput({ type }) ? `New ${label.toLowerCase()} question` : '' };
     if (LISTS.includes(type)) q.options = ['Option 1', 'Option 2'];
     if (type === 'matrix') Object.assign(q, { options: ['First row', 'Second row'], columns: ['Poor', 'Fine', 'Great'] });
@@ -108,20 +111,21 @@ export async function builder(app, id) {
     if (type === 'note') q.text = 'Write something helpful here.';
     if (type === 'group') q.label = 'New group of questions';
     if (type === 'banner') q.label = 'Your heading';
-    commit(() => { section().questions.splice(index, 0, q); qi = index; tab = 'Question'; }); reveal();
+    commit(() => { qi = putIn(section().questions, [q], at, side ?? 'below'); tab = 'Question'; }); reveal();
   }
-/** How many items move with item i: a group takes the questions under it. */
-  const span = i => { const list = section().questions; if (list[i]?.type !== 'group' || !list[i].label?.trim()) return 1; let n = 1; while (i + n < list.length && list[i + n].type !== 'group') n++; return n; };
-  const move = (from, to) => { const n = span(from); if (to < 0 || to > section().questions.length || (to > from && to <= from + n)) return; commit(() => { const part = section().questions.splice(from, n); qi = to > from ? to - n : to; section().questions.splice(qi, 0, ...part); }); };
-  const below = i => i + span(i) < section().questions.length && move(i, i + span(i) + span(i + span(i)));
-  const duplicate = i => commit(() => { const n = span(i), renamed = {}, part = structuredClone(section().questions.slice(i, i + n)); for (const q of part) q.name = renamed[q.name] = nameFor(q.label || q.type); for (const q of part) for (const r of q.showIf?.rules ?? []) r.name = renamed[r.name] ?? r.name; section().questions.splice(i + n, 0, ...part); qi = i + n; });
-  const remove = i => { const group = section().questions[i].type === 'group'; commit(() => { section().questions.splice(i, 1); qi = -1; tab = 'Section'; }); toast(group ? 'Group removed. Its questions stay. Undo brings it back.' : 'Question removed. Undo brings it back.'); };
+  const span = i => spanOf(section().questions, i), partAt = i => section().questions.slice(i, i + span(i));
+  const move = (from, at, side) => { const part = partAt(from); if (!part.includes(at)) commit(() => { qi = putIn(section().questions, part, at, side); }); };
+  /** way: up, down, left, right or same (onto the line above). */
+  const shift = (i, way) => { const step = stepOf(section().questions, i, way); if (step) commit(() => { qi = putIn(section().questions, ...step); }); return !!step; };
+  const toSection = (i, to) => commit(() => { const part = partAt(i); takeOut(section().questions, part); si = to; qi = putIn(section().questions, part); });
+  const duplicate = i => commit(() => { const list = section().questions, n = span(i), renamed = {}, part = structuredClone(partAt(i)), shared = list[i].beside || (list[i + 1]?.beside && n === 1); for (const q of part) q.name = renamed[q.name] = nameFor(q.label || q.type); for (const q of part) for (const r of q.showIf?.rules ?? []) r.name = renamed[r.name] ?? r.name; qi = putIn(list, part, list[i + n - 1], shared ? 'right' : 'below'); });
+  const remove = i => { const group = section().questions[i].type === 'group'; commit(() => { takeOut(section().questions, [section().questions[i]]); qi = -1; tab = 'Section'; }); toast(group ? 'Group removed. Its questions stay. Undo brings it back.' : 'Question removed. Undo brings it back.'); };
   /** Opens one section, and one question of it, for editing. */
   const openAt = (id, name) => { const i = def.sections.findIndex(s => s.id === id); if (i >= 0) { si = i; qi = section().questions.findIndex(q => q.name === name); } tab = i < 0 ? 'Finish' : qi < 0 ? 'Section' : 'Question'; lastKey = null; show('edit'); canvas.querySelector('.item.sel')?.scrollIntoView({ block: 'center' }); };
   function pasteQuestions() {
     const text = h('textarea', { rows: 12, placeholder: '# About you\nWhat is your email? *\nWhich service do you need?\n- Branding\n- Website' }), count = h('p.muted', { role: 'status' }), read = () => questionsFrom(text.value);
     text.addEventListener('input', () => { const n = read().filter(isInput).length; count.textContent = n ? `${n} question${n === 1 ? '' : 's'} found` : ''; });
-    const d = dialog('Paste questions', h('div.stack', null, f('One question per line', text, 'Put answers under a question, each starting with a dash. Start a line with # for a group heading. End a question with * to make it required.'), count), [btn('Add them', () => { const list = read(); if (!list.length) throw new Error('Paste or type a question first.'); commit(() => { const at = qi < 0 ? section().questions.length : qi + 1; place(section().questions, at, list); qi = at; tab = 'Question'; }); d.close(); toast(`Added to "${section().title}"`); }, '.primary')]);
+    const d = dialog('Paste questions', h('div.stack', null, f('One question per line', text, 'Put answers under a question, each starting with a dash. Start a line with # for a group heading. End a question with * to make it required.'), count), [btn('Add them', () => { const list = read(); if (!list.length) throw new Error('Paste or type a question first.'); commit(() => insert(list, question())); d.close(); toast(`Added to "${section().title}"`); }, '.primary')]);
     text.focus();
   }
   const lesson = (kind, module) => { const [, title, items] = LESSONS[kind], s = { id: sectionId(), title, description: '', module, questions: [] }; place(s.questions, 0, items); return s; };
@@ -198,7 +202,7 @@ export async function builder(app, id) {
     const list = [h('h2', null, course ? 'Modules and lessons' : 'Sections'), course && h('div', { style: 'margin-bottom:10px' }, btn('Add videos or pictures', addMedia, '.small.primary')),
       h('div.sections', null, def.sections.map((s, i) => [course && (i ? (s.module ?? '') !== (def.sections[i - 1].module ?? '') : true) && h('button.modname', { type: 'button', title: 'Rename, move or add to this module', onclick: () => editModule(i) }, s.module || 'No module yet'), h('button.pick', { type: 'button', draggable: 'true', ondragstart: e => e.dataTransfer.setData('text/plain', 'section:' + i), 'aria-current': i === si ? 'true' : null, onclick: () => goTo(i),
         ondragover: e => { e.preventDefault(); e.currentTarget.classList.add('over'); }, ondragleave: e => e.currentTarget.classList.remove('over'),
-        ondrop: e => { e.preventDefault(); const [kind, v] = e.dataTransfer.getData('text/plain').split(':'); if (kind === 'section' && Number(v) !== i) commit(() => { const [x] = def.sections.splice(Number(v), 1); if (course) x.module = s.module; def.sections.splice(i, 0, x); si = i; qi = -1; tab = 'Section'; }); else if (kind === 'move' && i !== si) commit(() => { const part = section().questions.splice(Number(v), span(Number(v))); def.sections[i].questions.push(...part); si = i; qi = def.sections[i].questions.length - part.length; }); else e.currentTarget.classList.remove('over'); } }, h('b', null, course ? i + 1 : letter(i)), s.title),
+        ondrop: e => { e.preventDefault(); const [kind, v] = e.dataTransfer.getData('text/plain').split(':'); if (kind === 'section' && Number(v) !== i) commit(() => { const [x] = def.sections.splice(Number(v), 1); if (course) x.module = s.module; def.sections.splice(i, 0, x); si = i; qi = -1; tab = 'Section'; }); else if (kind === 'move' && i !== si) toSection(Number(v), i); else e.currentTarget.classList.remove('over'); } }, h('b', null, course ? i + 1 : letter(i)), s.title),
         i === si && section().questions.some(q => q.type === 'group') && h('div.outline', null, section().questions.map((q, j) => q.type === 'group' && h('button', { type: 'button', 'aria-current': j === qi ? 'true' : null, onclick: () => { select(j); pane.go('form'); canvas.querySelector(`[data-i="${j}"]`)?.scrollIntoView({ block: 'center' }); } }, `${q.label || 'End of group'} (${span(j) - 1})`)))])),
       h('div', { style: 'margin-top:10px' }, course ? lessonMenu(() => si + 1, section().module) : btn('Add section', () => commit(() => { def.sections.splice(si + 1, 0, { id: sectionId(), title: 'New section', description: '', questions: [] }); si++; qi = -1; tab = 'Section'; }), '.small'), ' ', course && btn('New module', newModule, '.small'), !course && btn('Add content page', () => commit(() => { def.sections.splice(si + 1, 0, { id: sectionId(), title: 'New page', description: '', questions: [{ type: 'banner', name: nameFor('Banner'), label: 'Your heading', text: 'A page of its own between two sections. Add video, text, a web page or code from the left.' }] }); si++; qi = 0; tab = 'Question'; }), '.small'))];
     const jump = !course && def.sections.length > 1 && h('div', { style: 'margin-bottom:18px' }, f('Go to section', h('select', { value: si, onchange: e => goTo(Number(e.target.value)) }, def.sections.map((s, i) => h('option', { value: i }, `${letter(i)}. ${s.title}`)))));
@@ -241,22 +245,24 @@ export async function builder(app, id) {
       if (!isCourse(def)) return frame(h('div.sheet', { inert: true }, cover ? hero({ title: def.title, label: labelOf(c), meta: length(lessons.reduce((a, x) => a + x.minutes, 0)), image: cover, slim: true }) : [labelOf(c) && h('p.brand', null, labelOf(c)), h('h3.sec', null, def.title)], h('p', { style: 'margin:18px 0' }, def.description), lessonsPanel(lessons, { cover })));
       return frame(h('div.sheet', { inert: true, style: 'max-width:1000px' }, hero({ title: def.title, label: labelOf(c), meta: [lessonsText(lessons.length), length(lessons.reduce((a, x) => a + x.minutes, 0)), c.host].filter(Boolean).join(' · '), image: cover, play: () => {}, playLabel: 'Start' }), tabs({ description: def.description, course: c, lessons }, { cover }), glance(c, lessons), lessonsPanel(lessons, { cover }))); }
     const head = [h('p.brand', { style: 'margin-bottom:8px' }, isCourse(def) ? [s.module, `Lesson ${si + 1}`].filter(Boolean).join(' · ') : `Section ${letter(si)}`), h('h3.sec', null, s.title), h('p', null, s.description), rulesOf(s.showIf).length > 0 && h('p.muted', { style: 'margin:-10px 0 16px' }, 'Shown when ' + ruleText(s.showIf))];
-    const clear = () => canvas.querySelectorAll('.drop-before, .drop-after').forEach(x => x.classList.remove('drop-before', 'drop-after'));
+    const clear = () => canvas.querySelectorAll('[class*=drop-]').forEach(x => x.classList.remove('drop-before', 'drop-after', 'drop-left', 'drop-right'));
     const items = s.questions.map((q, i) => {
       const label = h('span', { contenteditable: 'plaintext-only', role: 'textbox', 'aria-label': 'Question text', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } },
         onblur: e => { const v = e.target.textContent.trim(); if (v !== q.label) commit(() => { section().questions[i].label = v; }); } }, q.label);
       const what = q.label || { ...INPUTS, ...BLOCKS }[q.type], node = field(q, { data: {}, client, widgets, builder: true, label }) ?? h('p', null, 'Unknown element');
       node.querySelector('.control')?.setAttribute('inert', '');
       const box = h(`div.item${i === qi ? '.sel' : ''}${q.type === 'group' ? '.grouped' : groupOf(s, i) ? '.ingroup' : ''}`, { 'data-i': i, onclick: e => { if (i !== qi && !e.target.closest('button, [contenteditable]')) select(i); } },
-        h('div.tools', null, h('span.grip', { draggable: 'true', title: 'Drag to move', ondragstart: e => { e.dataTransfer.setData('text/plain', 'move:' + i); e.dataTransfer.setDragImage(box, 20, 20); } }, 'Drag'), { ...INPUTS, ...BLOCKS }[q.type], q.type === 'group' && ` of ${span(i) - 1}`, rulesOf(q.showIf).length > 0 && ', conditional', h('span.grow'),
-          h('button', { type: 'button', disabled: i === 0, 'aria-label': `Up: ${what}`, onclick: () => move(i, i - 1) }, 'Up'), h('button', { type: 'button', disabled: i + span(i) >= s.questions.length, 'aria-label': `Down: ${what}`, onclick: () => below(i) }, 'Down'),
+        h('div.tools', null, h('span.grip', { draggable: 'true', title: 'Drag to move', ondragend: () => { dragged = null; }, ondragstart: e => { dragged = i; e.dataTransfer.setData('text/plain', 'move:' + i); e.dataTransfer.setDragImage(box, 20, 20); } }, 'Drag'), { ...INPUTS, ...BLOCKS }[q.type], q.type === 'group' && ` of ${span(i) - 1}`, rulesOf(q.showIf).length > 0 && ', conditional', h('span.grow'),
+          moveButtons(s.questions, i, what, way => shift(i, way)),
           [h('button', { type: 'button', onclick: () => { select(i); pane.go('settings'); } }, 'Edit'), h('button', { type: 'button', onclick: () => duplicate(i) }, 'Duplicate'), h('button', { type: 'button', onclick: () => remove(i) }, 'Delete')].map(b => named(b, what))), node);
       return box;
     });
-    const spot = e => { const el = e.target.closest?.('.item'); if (!el) return { i: s.questions.length }; const r = el.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2; return { el, after, i: Number(el.dataset.i) + (after ? 1 : 0) }; };
-    const sheet = h('div.sheet', { style: 'min-height:100%', ondragover: e => { e.preventDefault(); clear(); const p = spot(e); p.el?.classList.add(p.after ? 'drop-after' : 'drop-before'); }, ondragleave: clear,
-      ondrop: e => { e.preventDefault(); clear(); const [kind, v] = e.dataTransfer.getData('text/plain').split(':'), { i } = spot(e); if (kind === 'new' && v in { ...INPUTS, ...BLOCKS, ...PRESETS }) add(v, i); else if (kind === 'move') move(Number(v), i); } },
-    head, items.length ? items : h('div.item.placeholder', { 'data-i': 0 }, 'Nothing here yet. Press a question or some content to add it, or drag it here.'),
+    // Near the left or right edge of an item means beside it, as long as its line has room
+    const spot = e => { const el = e.target.closest?.('.item'), at = s.questions[el?.dataset.i]; if (!at) return {}; const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
+      return { el, at, side: (x < 0.25 || x > 0.75) && canJoin(s.questions, at, s.questions[dragged]) ? x < 0.25 ? 'left' : 'right' : e.clientY > r.top + r.height / 2 ? 'below' : 'above' }; };
+    const sheet = h('div.sheet', { style: 'min-height:100%', ondragover: e => { e.preventDefault(); clear(); const p = spot(e); p.el?.classList.add({ left: 'drop-left', right: 'drop-right', above: 'drop-before', below: 'drop-after' }[p.side]); }, ondragleave: clear,
+      ondrop: e => { e.preventDefault(); clear(); const [kind, v] = e.dataTransfer.getData('text/plain').split(':'), { at, side } = spot(e); if (kind === 'new' && v in { ...INPUTS, ...BLOCKS, ...PRESETS }) add(v, at ?? null, side); else if (kind === 'move') move(Number(v), at, side); } },
+    head, items.length ? inLines(s.questions, q => items[s.questions.indexOf(q)]) : h('div.item.placeholder', { 'data-i': 0 }, 'Nothing here yet. Press a question or some content to add it, or drag it here.'),
     def.sections.length > 1 && h('nav.between', { 'aria-label': 'Sections' }, [[si - 1, 'Back to'], [si + 1, 'Next:']].map(([i, word]) => def.sections[i] && h('button.btn.small', { type: 'button', style: word === 'Next:' ? 'margin-left:auto' : null, onclick: () => goTo(i) }, `${word} ${def.sections[i].title}`))));
     frame(sheet); canvas.scrollTop = top;
   }
@@ -344,7 +350,7 @@ export async function builder(app, id) {
         if (['number', 'slider'].includes(q.type)) out.push(h('div.grid2', null, bind(get, 'min', 'Lowest', num), bind(get, 'max', 'Highest', num)));
         if (q.type === 'rating') out.push(h('div.grid2', null, bind(get, 'min', 'Starts at', { options: [['', '1'], ['0', '0']], show: v => v === 0 ? '0' : '', parse: v => v === '0' ? 0 : undefined }), bind(get, 'max', 'Ends at', { ...num, hint: 'Up to 10' })), h('div.grid2', null, bind(get, 'low', 'Words at the low end'), bind(get, 'high', 'Words at the high end')), h('p.muted', null, 'From 0 to 10, the results also show your Net Promoter Score.'));
       }
-      out.push(...showWhen(question, q), def.sections.length > 1 && f(isCourse(def) ? 'Move to lesson' : 'Move to section', h('select', { value: si, onchange: e => { const to = Number(e.target.value); commit(() => { const part = section().questions.splice(qi, span(qi)); def.sections[to].questions.push(...part); si = to; qi = section().questions.length - part.length; }); } }, def.sections.map((s, i) => h('option', { value: i }, `${isCourse(def) ? i + 1 : letter(i)}. ${s.title}`)))), h('p.muted', null, `Field name: ${q.name}`));
+      out.push(...showWhen(question, q), def.sections.length > 1 && f(isCourse(def) ? 'Move to lesson' : 'Move to section', h('select', { value: si, onchange: e => { toSection(qi, Number(e.target.value)); } }, def.sections.map((s, i) => h('option', { value: i }, `${isCourse(def) ? i + 1 : letter(i)}. ${s.title}`)))), h('p.muted', null, `Field name: ${q.name}`));
       return out;
     },
     Section() {

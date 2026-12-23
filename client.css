@@ -32,7 +32,7 @@ main { padding: 44px 28px 90px; }
 .foot { max-width: var(--width); margin: 60px auto 0; color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .menu, .phonecopy { display: none; }
 .portalnav { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 24px; border-bottom: 1px solid var(--line); } .portalnav :is(a, button) { min-height: 44px; padding: 10px 14px; border: 0; border-bottom: 3px solid transparent; background: none; font-weight: 600; color: var(--muted); text-decoration: none; } .portalnav :is(a, button):hover { color: var(--ink); } .portalnav [aria-current] { color: var(--ink); border-color: var(--primary); }
-.page > .block { margin-bottom: 20px; } .page > .block + .card, .card + .block { margin-top: 20px; } .page > .blocks + .card { margin-top: 32px; } dialog .q { margin-top: 18px; }
+.page > .block { margin-bottom: 20px; } .page > .block + .card, .card + .block { margin-top: 20px; } .page > .blocks + .card { margin-top: 32px; } .page > .line { margin: 20px 0; } dialog .q { margin-top: 18px; }
 
 @media (max-width: 960px) {
   .shell { grid-template-columns: minmax(0, 1fr); } .menu { display: inline-flex; }

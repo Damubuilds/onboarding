@@ -1,10 +1,10 @@
 // The client's own area: sign in, forms, payments, files and details.
-import { h, api, toast, theme, size, when, fileUrl, trying, crumbs } from './ui.js';
+import { h, api, toast, theme, size, when, fileUrl, trying, crumbs, inLines } from './ui.js';
 import { thread, composer, content } from './messages.js';
 import { headerBar, footerBar, brand } from './parts.js';
 import { t, setLang, lang } from './lang.js';
 import { key, page } from './site.js';
-import { catalogue, itemPage } from './course.js';
+import { catalogue, itemPage, length } from './course.js';
 
 const app = document.getElementById('app');
 let C; // how this portal looks
@@ -59,6 +59,7 @@ async function home() {
     guides: x => shelfOf(x || t('Your visual onboarding'), guides),
     forms: x => shelfOf(x || t('Your forms'), has('guides') ? me.library.filter(g => g.kind !== 'guide') : me.library),
     messages: x => h('section.card', null, h('h2', null, x || t('Messages')), thread(me.messages, C.def.design.brand), composer(async text => { await api('POST', '/api/portal/message', { text }); await home(); })),
+    bookings: x => me.bookings.length > 0 && card(x || t('Your bookings'), me.bookings.map(b => h('li', null, h('span', null, b.title, h('small', null, [when(b.starts), length(b.minutes)].filter(Boolean).join(', '))), h('span', null, t(b.status))))),
     payments: x => card(x || t('Your payments'), me.payments.map(p => h('li', null, h('span', null, p.amount, h('small', null, when(p.at))), h('span', null, t(p.status)))), t('No payments yet.')),
     files: x => card(x || t('Your files'), me.files.map(f => h('li', null, h('a', { href: fileUrl(f.id, f.token), target: '_blank', rel: 'noopener' }, f.name), h('span', null, size(f.size)))), t('No files yet.')),
     profile: x => h('section.card', null, h('h2', null, x || t('Your details')), h('p', { style: 'margin-bottom:16px' }, me.email), details),
@@ -71,7 +72,7 @@ async function home() {
     if (item) { scrollTo(0, 0); return render(out, nav, crumbs([[t('Library'), '#' + now.id], ...(item.folder ? item.folder.split('/') : []).map((x, i, a) => [x, `#in/${now.id}/${encodeURIComponent(a.slice(0, i + 1).join('/'))}`]), [item.title]]), itemPage(item, act)); }
     render(out, now !== shown[0] && crumbs([[t(shown[0].title), '#' + shown[0].id], [t(now.title)]]),
       now === shown[0] ? [title(hello === 'Welcome, {name}' ? t('Welcome, {name}', { name: first }) : hello.replace('{name}', first)), welcome && h('p.lead', { style: 'margin:-20px 0 30px;white-space:pre-line' }, welcome)] : title(t(now.title)),
-      nav, now.blocks.map(b => { if (BLOCKS[b.type]) return BLOCKS[b.type](b.label); const [el] = content([b], { client, widgets }); return el && (b.type === 'banner' ? el : h('section.card', null, el)); }));
+      nav, inLines(now.blocks, b => { if (BLOCKS[b.type]) return BLOCKS[b.type](b.label); const [el] = content([b], { client, widgets }); return el && (b.type === 'banner' ? el : h('section.card', null, el)); }));
   };
   onhashchange = draw; draw();
 }
