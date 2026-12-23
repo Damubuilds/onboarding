@@ -17,7 +17,7 @@ export function tryForm(source, look) {
     if (!what && method === 'GET') return { ...copy(S), ...look, def: publicDef(def), client: { name: 'Example Client', company: 'Example Company' }, paid: false, methods: finish.payAmount ? [{ id: 'try', label: 'the methods you set up' }] : [], waiting: [], maxUpload: 25 * 1048576,
       due: finish.payAmount ? { text: `${finish.payAmount} ${finish.payCurrency || 'USD'}`, label: finish.payLabel } : null };
     if (method === 'PATCH') {
-      for (const [k, v] of Object.entries(body.changes ?? {})) { const q = questions.find(x => x.name === k && isInput(x) && x.type !== 'file'); if (q) S.data[k] = clean(q, v); else if (k.endsWith('__other')) S.data[k] = v; }
+      for (const [k, v] of Object.entries(body.changes ?? {})) { const q = questions.find(x => x.name === k && isInput(x) && x.type !== 'file'); if (q) S.data[k] = clean(q, v); else if (k.endsWith('__other') || k.startsWith('note:')) S.data[k] = v; }
       S.done = [...body.done ?? S.done]; S.section = body.section ?? S.section; return {};
     }
     if (what === 'check') return { wrong: problems(def, S.data).filter(x => x.section === body.section && graded(questions.find(q => q.name === x.name))) };

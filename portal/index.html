@@ -8,13 +8,21 @@
 <meta name="referrer" content="no-referrer">
 <title>Client portal</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Mono:wght@700&display=swap">
+<link rel="preconnect" href="https://kddgpawimftuggvgvfxr.supabase.co" crossorigin>
+<link rel="modulepreload" href="../ui.js">
+<link rel="modulepreload" href="../rules.js">
+<link rel="modulepreload" href="../parts.js">
+<link rel="modulepreload" href="../lang.js">
+<link rel="modulepreload" href="../site.js">
+<link rel="modulepreload" href="../messages.js">
+<link rel="modulepreload" href="../blocks.js">
+<link rel="modulepreload" href="../course.js">
 <link rel="stylesheet" href="../base.css">
 <link rel="stylesheet" href="../client.css">
 <link rel="stylesheet" href="../course.css">
 </head>
 <body>
-<div id="app"><p class="loading">Loading</p></div>
+<div id="app"><div class="skel" role="status"><span class="vh">Loading</span><i class="bar"></i><div><i></i><i></i><i></i><i></i><i></i></div><p>Still opening. This can take a few seconds.</p></div></div>
 <noscript>This page needs JavaScript turned on.</noscript>
 <script type="module" src="../portal.js"></script>
 </body>

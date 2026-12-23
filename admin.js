@@ -1,4 +1,4 @@
-import { h, api as call, toast, dialog, confirmBox, copy, size, when, dates, safeUrl, fileUrl, signedIn, crumbs } from './ui.js';
+import { h, api as call, toast, dialog, confirmBox, copy, size, when, dates, safeUrl, fileUrl, signedIn, crumbs, useFont } from './ui.js';
 import { API, ROOT, page } from './site.js';
 
 if (top !== self) throw new Error('The admin only opens as its own page.'); // nobody can frame it and trick a click
@@ -11,6 +11,7 @@ import { logoEditor } from './logo.js';
 import { headers, footers, widgets, portals, pages } from './studio.js';
 import { inbox } from './inbox.js';
 import { scripts, payments, emailSettings, integrations, workflows, team, profile, general, sync } from './config.js';
+['Inter', 'Space Mono'].forEach(useFont);
 
 const app = document.getElementById('app');
 /** Downloads need your sign-in, which a plain link cannot carry, so they are fetched and saved here. */

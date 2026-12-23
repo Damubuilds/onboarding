@@ -28,8 +28,8 @@ export const inLines = (list, draw) => linesOf(list).flatMap(l => { const els = 
 export const crumbs = list => { list = list.filter(Boolean); return list.length > 1 && h('nav.crumbs', { 'aria-label': t('You are here') }, list.map(([name, to], i) => i === list.length - 1 ? name instanceof Node ? name : h('span', { 'aria-current': 'page' }, name)
   : typeof to === 'function' ? h('button', { type: 'button', onclick: to }, name) : to ? h('a', { href: to }, name) : h('span', null, name))); };
 
-const kept = k => { try { return localStorage.getItem(k); } catch { return null; } };
-const keep = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* private mode: signed in for this visit only */ } };
+export const kept = k => { try { return localStorage.getItem(k); } catch { return null; } };
+export const keep = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* private mode: signed in for this visit only */ } };
 /** Your sign-in, sent by the page itself. The admin's and a client's are kept apart. */
 export const signedIn = () => Object.fromEntries([['x-session', kept('session')], ['x-client', kept('client')]].filter(x => x[1]));
 /** Set when this page is the preview inside a builder: the builder answers instead of the server. */
@@ -41,7 +41,7 @@ export async function api(method, url, body, file) {
   for (let tries = method === 'GET' ? 3 : 1; tries--;) {
     res = await fetch(API + url, {
       method,
-      headers: { ...(file ? { 'x-file-name': encodeURIComponent(file.name) } : { 'Content-Type': 'application/json' }), ...signedIn() },
+      headers: { ...(file ? { 'x-file-name': encodeURIComponent(file.name) } : method !== 'GET' && { 'Content-Type': 'application/json' }), ...signedIn() }, // on a GET it would cost an extra trip to ask permission first
       body: file ?? (method === 'GET' ? undefined : JSON.stringify(body ?? {})),
     }).catch(() => null);
     if (res && res.status < 500) break;
@@ -111,6 +111,8 @@ export function readable(hex, page) {
   let p = 0; while (p < 1 && !fits(mix(p))) p = Math.min(1, p + 0.05);
   return mix(p);
 }
+/** Added by script, so a slow font server never holds the page up. */
+export const useFont = name => document.querySelector(`link[data-font="${name}"]`) || document.head.append(h('link', { rel: 'stylesheet', 'data-font': name, href: `https://fonts.googleapis.com/css2?family=${name.replaceAll(' ', '+')}:wght@${name === 'Space Mono' ? '700' : '400;500;600;700'}&display=swap` }));
 export function theme(el, design) {
   const course = design.look === 'course'; el.dataset.look = course ? 'course' : '';
   const hex = /^#[0-9a-f]{6}$/i.test(design.primary) ? design.primary : '#dc2626';
@@ -121,12 +123,12 @@ export function theme(el, design) {
   else if (/^#[0-9a-f]{6}$/i.test(design.background)) el.style.setProperty('--page', design.background);
   const own = /^#[0-9a-f]{6}$/i.test(design.background) && design.background;
   el.style.setProperty('--primary-text', readable(hex, course ? own && textOn(own) === '#fff' ? own : '#0a0c0b' : own || '#f4f4f2'));
-  const image = safeUrl(design.backgroundImage);
-  el.style.setProperty('--pageimage', image ? `url("${image.replace(/["\\]/g, encodeURIComponent)}")` : 'none');
+  const image = safeUrl(design.backgroundImage), plain = !course && (!own || own.toLowerCase() === '#f4f4f2'); // nobody chose a background, so the soft one stays
+  el.style.setProperty('--pageimage', image ? `url("${image.replace(/["\\]/g, encodeURIComponent)}")` : plain ? 'linear-gradient(135deg, #f5f7fa, #c3cfe2)' : 'none');
   const font = FONTS.includes(design.font) && !(course && design.font === 'Inter') ? design.font : course ? 'Rajdhani' : 'Inter';
   el.style.setProperty('--font', `'${font}', system-ui, sans-serif`);
   el.style.setProperty('--width', `${Math.min(1200, Math.max(480, Number(design.width) || 760))}px`);
-  for (const name of course ? ['Orbitron', font] : [font]) if (!document.querySelector(`link[data-font="${name}"]`)) document.head.append(h('link', { rel: 'stylesheet', 'data-font': name, href: `https://fonts.googleapis.com/css2?family=${name.replaceAll(' ', '+')}:wght@400;500;600;700&display=swap` }));
+  (course ? ['Orbitron', font] : [font, 'Space Mono']).forEach(useFont);
 }
 
 /** Links people type or upload: https only, or files and pages of this site. */

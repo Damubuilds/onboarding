@@ -16,13 +16,14 @@ export function modules(lessons) {
   lessons.forEach((s, i) => { if (!out.length || out.at(-1).name !== (s.module || '')) out.push({ name: s.module || '', items: [] }); out.at(-1).items.push({ ...s, i }); });
   return out;
 }
+const icon = name => h(`i.ic.i-${name}`, { 'aria-hidden': 'true' });
 const css = url => url ? `background-image:url("${url.replace(/["\\]/g, encodeURIComponent)}")` : null;
 const thumb = (url, badge) => h('span.thumbnail', { style: css(safeUrl(url)) }, badge && h('b', null, badge));
 
 /** The accordion of modules. open(i) starts a lesson; without it the list only shows what is inside. */
 export function lessonList(lessons, { cover, done = [], at = -1, open, after, locked } = {}) {
-  const groups = modules(lessons);
-  return h('div.lessons', null, groups.map((m, n) => {
+  const groups = modules(lessons), all = () => [...box.querySelectorAll('details')];
+  const box = h('div.lessons', null, groups.length > 1 && h('button.clear.expand', { type: 'button', onclick: () => { const shut = all().some(d => !d.open); for (const d of all()) d.open = shut; } }, t('Open or close all')), groups.map((m, n) => {
     const got = m.items.filter(s => done.includes(s.id)).length;
     return h(groups.length > 1 || m.name ? 'details' : 'details.plain', { open: groups.length < 4 || (at < 0 ? n === 0 : m.items.some(s => s.i === at)) },
       h('summary', null, thumb(m.items[0].thumb || cover, groups.length > 1 && `M${n + 1}`), h('span', null, h('strong', null, m.name || t(noun(lessons))), h('small', null, [open ? t('{done}/{n} complete', { done: got, n: m.items.length }) : lessonsText(m.items.length, asks(lessons)), length(sum(m.items))].filter(Boolean).join(' · ')), open && h('i.meter', { 'aria-hidden': 'true' }, h('i', { style: `width:${got / m.items.length * 100}%` })))),
@@ -31,25 +32,40 @@ export function lessonList(lessons, { cover, done = [], at = -1, open, after, lo
         return h('li', null, open ? h('button', { type: 'button', disabled: locked?.(s.i), 'aria-current': s.i === at ? 'step' : null, onclick: () => open(s.i) }, body) : h('div', null, body));
       })));
   }), after);
+  return box;
 }
-export const lessonsPanel = (lessons, o) => h('section.cpanel', null, h('div.phead', null, h('h2', null, t(noun(lessons))), o.open && h('span.count', null, `${lessons.filter(s => o.done.includes(s.id)).length}/${lessons.length}`)),
+export function lessonsPanel(lessons, o) {
+  const done = o.open && lessons.filter(s => o.done.includes(s.id)).length;
+  return h('section.cpanel', null, h('div.phead', null, h('h2', null, t(noun(lessons))), o.open && h('span.count', null, `${done}/${lessons.length}`)), o.open && h('i.meter', { 'aria-hidden': 'true' }, h('i', { style: `width:${done / lessons.length * 100}%` })),
   h('p.muted', null, [modules(lessons).length > 1 && t('{n} modules', { n: modules(lessons).length }), countText(lessons), length(sum(lessons))].filter(Boolean).join(' · ')), lessonList(lessons, o));
+}
+/** The lesson after this one, as a picture to press. */
+export function upNext(lessons, { cover, at, open, locked }) {
+  const i = at + 1, s = lessons[i];
+  return s && h('button.upnext', { type: 'button', disabled: locked(i), onclick: () => open(i) }, h('span.still', { style: css(safeUrl(s.thumb || cover)) }, h('b.badge', null, t('Up next')), h('i.dot', { 'aria-hidden': 'true' }, '▶'), s.minutes > 0 && h('b.badge.len', null, length(s.minutes))),
+    h('span.about', null, h('small', null, [t('Lesson {n} of {total}', { n: i + 1, total: lessons.length }), locked(i) && t('Finish this lesson first.')].filter(Boolean).join(' · ')), h('strong', null, s.title)));
+}
 
 export function glance(c, lessons) {
   const rows = [[noun(lessons), lessons.length], ['Length', length(sum(lessons))], ['Topic', c.topic], ['Level', c.level], ['Host', c.host], ['Downloads', c.files?.length]].filter(x => x[1]);
   return h('section.cpanel', null, h('h2', null, t('At a glance')), h('dl.glance', null, rows.map(([k, v]) => h('div', null, h('dt', null, t(k)), h('dd', null, v)))));
 }
 /** The big picture on top when there is no video to play. */
-export const hero = ({ title, label, meta, image, play, playLabel, slim }) => h(slim ? 'div.hero.slim' : 'div.hero', { style: css(safeUrl(image)) }, play && h('button.play', { type: 'button', 'aria-label': playLabel, onclick: play }, '▶'),
-  h('div.herotext', null, label && h('p.kicker', null, label), h('h1', { tabindex: -1 }, title), meta && h('p', null, meta)));
+export function hero({ title, label, meta, image, play, playLabel, slim }) {
+  const box = h(slim ? 'div.hero.slim' : 'div.hero', { style: css(safeUrl(image)) }, play && h('button.play', { type: 'button', 'aria-label': playLabel, onclick: play }, '▶'),
+    h('div.herotext', null, label && h('p.kicker', null, label), h('h1', { tabindex: -1 }, title), meta && h('p', null, meta)));
+  // YouTube's small picture is blurred at this size. The large one is not there for every video: a tiny grey one comes instead
+  if (/^https:\/\/i\.ytimg\.com\/vi\/[\w-]+\/mqdefault\.jpg$/.test(image)) { const big = new Image(); big.onload = () => { if (big.naturalWidth > 640) box.style.cssText = css(big.src); }; big.src = image.replace('mqdefault', 'maxresdefault'); }
+  return box;
+}
 export const labelOf = c => [c.topic, c.level].filter(Boolean).join(' · ');
 export const strip = (done, n, lessons = []) => { const pct = n ? Math.round(done / n * 100) : 0; return h('div.strip', null, h('div', null, h('span', null, t(asks(lessons) ? '{done} of {n} sections complete' : '{done} of {n} lessons complete', { done, n })), h('b', null, pct + '%')), h('i.meter', { 'aria-hidden': 'true' }, h('i', { style: `width:${pct}%` }))); };
 
 const lines = text => String(text ?? '').split('\n').map(x => x.trim()).filter(Boolean);
 function overview({ description, course: c, lessons, questions }) {
-  const learn = lines(c.learn), before = lines(c.before), tiles = [[noun(lessons), lessons.length], ['Modules', modules(lessons).length > 1 && modules(lessons).length], ['Questions', questions], ['Length', length(sum(lessons))], ['Level', c.level]].filter(x => x[1]);
-  return h('div.stackd', null, description && h('p.about', null, rich(description)), h('dl.tiles', null, tiles.map(([k, v]) => h('div', null, h('dt', null, t(k)), h('dd', null, v)))),
-    learn.length > 0 && h('div', null, h('h3', null, t('What you will be able to do')), h('ul.ticks', null, learn.map(x => h('li', null, x)))), before.length > 0 && h('div', null, h('h3', null, t('Before you start')), h('ul.ticks.dots', null, before.map(x => h('li', null, x)))));
+  const learn = lines(c.learn), before = lines(c.before), tiles = [[noun(lessons), lessons.length, 'play'], ['Modules', modules(lessons).length > 1 && modules(lessons).length, 'list'], ['Questions', questions, 'chat'], ['Length', length(sum(lessons)), 'clock'], ['Level', c.level, 'level']].filter(x => x[1]);
+  return h('div.stackd', null, description && h('p.about', null, rich(description)), h('dl.tiles', null, tiles.map(([k, v, name]) => h('div', null, h('dt', null, icon(name), t(k)), h('dd', null, v)))),
+    (learn.length > 0 || before.length > 0) && h('div.duo', null, learn.length > 0 && h('div', null, h('h3', null, icon('check'), t('What you will be able to do')), h('ul.ticks', null, learn.map(x => h('li', null, x)))), before.length > 0 && h('div', null, h('h3', null, icon('list'), t('Before you start')), h('ul.ticks.dots', null, before.map(x => h('li', null, x))))));
 }
 function hostCard(c, ask) {
   const photo = safeUrl(c.photo), book = safeUrl(c.booking);
@@ -59,11 +75,12 @@ function hostCard(c, ask) {
 const fileList = files => h('ul.rows', null, files.map(x => h('li', null, h('span', null, x.label || t('File'), x.size && h('small', null, x.size)), h('a.btn', { href: safeUrl(x.url), target: '_blank', rel: 'noopener' }, t('Open')))));
 
 let chosen = 'overview'; // the tab stays put while you move from lesson to lesson
-/** Tabs under the player. ask: the conversation, when there is one. Returns the box, with pick(id) to open a tab. */
-export function tabs(d, list, ask) {
+/** Tabs under the player. ask: the conversation, when there is one. lesson: { note, transcript } of the lesson that is open. Returns the box, with pick(id) to open a tab. */
+export function tabs(d, list, ask, lesson = {}) {
   const c = d.course, files = (c.files ?? []).filter(x => safeUrl(x.url)), body = h('div.tabbody', { role: 'tabpanel' }), bar = h('div.ctabs', { role: 'tablist' });
-  const all = [['overview', 'Overview', () => overview(d)], ['lessons', noun(d.lessons), () => lessonList(d.lessons, list)], c.host && ['host', 'Host', () => hostCard(c, ask && (() => pick('ask')))], files.length > 0 && ['files', 'Resources', () => fileList(files)], ask && ['ask', 'Ask a question', ask]].filter(Boolean);
-  const pick = id => { const x = all.find(y => y[0] === id) ?? all[0]; chosen = x[0]; bar.replaceChildren(...all.map(([k, label]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === x[0]), onclick: () => pick(k) }, t(label)))); body.replaceChildren(x[2]()); };
+  const all = [['overview', 'Overview', () => overview(d), 'info'], ['lessons', noun(d.lessons), () => lessonList(d.lessons, list), 'list'], lesson.note && ['notes', 'Notes', lesson.note, 'note'], lesson.transcript?.trim() && ['transcript', 'Transcript', () => h('p.about', null, rich(lesson.transcript)), 'text'],
+    c.host && ['host', 'Host', () => hostCard(c, ask && (() => pick('ask'))), 'user'], files.length > 0 && ['files', 'Resources', () => fileList(files), 'clip'], ask && ['ask', 'Ask a question', ask, 'chat']].filter(Boolean);
+  const pick = id => { const x = all.find(y => y[0] === id) ?? all[0]; chosen = x[0]; bar.replaceChildren(...all.map(([k, label, , name]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === x[0]), onclick: () => pick(k) }, icon(name), t(label)))); body.replaceChildren(x[2]()); };
   pick(chosen);
   return Object.assign(h('section.cpanel', null, bar, body), { pick });
 }
