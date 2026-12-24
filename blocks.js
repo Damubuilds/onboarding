@@ -2,6 +2,7 @@
 import { BLOCKS, isInput, isCourse } from './rules.js';
 
 const SIZE = { options: { '': 'Full width', medium: 'Medium', small: 'Small' } }, HEAD = ['label', 'Heading'], SIDE = ['align', 'Position', { options: { '': 'Left', center: 'Centre', right: 'Right' } }], LINK = { placeholder: 'https:// or /f/form-name, /c/visual-onboard-name or /p/page-name' };
+const CHAPTERS = ['chapters', 'Chapters', { rows: 4, placeholder: '0:00 Welcome\n0:45 Meet the team', hint: 'One per line, with the time first. Clients press one to jump there.' }];
 /** [key, label, options] for every setting of a block. upload: also offer a file picker for that key. */
 export const FIELDS = {
   note: [HEAD, ['text', 'Text', { rows: 6 }], SIDE],
@@ -10,8 +11,8 @@ export const FIELDS = {
     ['buttonLabel', 'Button text'], ['buttonUrl', 'Button link', LINK]],
   image: [HEAD, ['url', 'Picture link', { placeholder: 'https:// or upload', upload: 'image/*' }], ['help', 'Description for screen readers'], ['size', 'Size', SIZE], SIDE, ['link', 'Opens this link when clicked', LINK]],
   video: [HEAD, ['url', 'Video link', { placeholder: 'https://', hint: 'YouTube, Vimeo, Loom, Google Drive or a direct video link.', upload: 'video/*' }], ['size', 'Size', SIZE], SIDE, ['ratio', 'Shape', { options: { '': 'Wide, 16:9', '9/16': 'Tall, 9:16', '1/1': 'Square', '4/3': 'Classic, 4:3' } }],
-    ['autoplay', 'Start on its own, without sound', { type: 'checkbox' }], ['loop', 'Play again at the end', { type: 'checkbox' }], ['plain', 'Hide the player buttons', { type: 'checkbox' }], ['mustWatch', 'Must be watched to the end (uploaded videos)', { type: 'checkbox' }], ['poster', 'Cover picture for uploaded videos', { placeholder: 'https:// or upload', upload: 'image/*' }]],
-  audio: [HEAD, ['url', 'Audio link', { placeholder: 'https:// or upload', upload: 'audio/*' }]],
+    ['autoplay', 'Start on its own, without sound', { type: 'checkbox' }], ['loop', 'Play again at the end', { type: 'checkbox' }], ['plain', 'Hide the player buttons', { type: 'checkbox' }], ['mustWatch', 'Must be watched to the end (uploaded videos)', { type: 'checkbox' }], ['poster', 'Cover picture for uploaded videos', { placeholder: 'https:// or upload', upload: 'image/*' }], CHAPTERS],
+  audio: [HEAD, ['url', 'Audio link', { placeholder: 'https:// or upload', upload: 'audio/*' }], CHAPTERS],
   pdf: [HEAD, ['url', 'PDF link', { placeholder: 'https:// or upload', upload: '.pdf' }], ['height', 'Height in pixels', { type: 'number' }]],
   embed: [HEAD, ['url', 'Page address or embed code', { rows: 3, placeholder: 'https://… or <iframe src="…">', hint: 'Some sites refuse to be shown inside another page. A link to open it is always added.' }], ['size', 'Size', SIZE], SIDE, ['height', 'Height in pixels', { type: 'number' }]],
   html: [HEAD, ['html', 'HTML', { rows: 8, code: true, hint: 'Paste any embed or script. It runs in a sandbox: it cannot read answers or sign-ins.' }], ['css', 'CSS', { rows: 3, code: true }], ['js', 'JavaScript', { rows: 3, code: true }], ['height', 'Height in pixels', { type: 'number', hint: 'Empty fits the content' }]],

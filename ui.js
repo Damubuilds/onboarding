@@ -1,5 +1,5 @@
 // DOM helpers and the one question renderer used by both the client portal and the builder.
-import { INPUTS, fill, otherKey, answered, linesOf } from './rules.js';
+import { INPUTS, fill, otherKey, answered, linesOf, chaptersOf } from './rules.js';
 import { widgetBox, embedUrl, links } from './parts.js';
 import { t } from './lang.js';
 import { API, page, key } from './site.js';
@@ -190,6 +190,18 @@ function player(q, url, frame) {
   if (q.plain) p.set('controls', 0);
   const f = frame(p.size ? `${embed}?${p}` : embed); if (!q.height) f.style.cssText = `aspect-ratio:${ratio}`; return f;
 }
+/** Chapters under a player. An uploaded file jumps at once; YouTube, Vimeo and Loom open again at that moment; other players only show the list. */
+function withChapters(q, media) {
+  const list = chaptersOf(q.chapters); if (!list.length) return media;
+  const own = !media.src || /^(VIDEO|AUDIO)$/.test(media.tagName), host = own ? '' : new URL(media.src).hostname, canJump = own || /youtube|vimeo|loom/.test(host);
+  const jump = at => {
+    if (own) { media.currentTime = at; media.play()?.catch?.(() => {}); return; }
+    const u = new URL(media.src); u.searchParams.set('autoplay', 1); if (host.includes('vimeo')) u.hash = `t=${at}s`; else u.searchParams.set(host.includes('loom') ? 't' : 'start', at); media.src = u;
+  };
+  const items = list.map(c => { const inner = [h('span', null, c.time), c.title]; return h('li', null, canJump ? h('button', { type: 'button', onclick: () => jump(c.at) }, inner) : h('div', null, inner)); });
+  if (own) media.addEventListener('timeupdate', () => { const now = list.findLastIndex(c => c.at <= media.currentTime + 0.3); items.forEach((li, i) => i === now ? li.firstChild.setAttribute('aria-current', 'true') : li.firstChild.removeAttribute('aria-current')); });
+  return h('div', null, media, h('ol.chapters', { 'aria-label': t('Chapters') }, items));
+}
 function banner(q, ctx, heading) {
   const own = /^#[0-9a-f]{6}$/i.test(q.background ?? '') ? q.background : '#1b1b1a', tone = { dark: '#1b1b1a', light: '#ffffff', own }[q.tone], image = safeUrl(q.image), [button] = links([{ label: q.buttonLabel, url: q.buttonUrl }]);
   button?.classList.add('btn');
@@ -208,8 +220,8 @@ function block(q, ctx) {
   else if (q.type === 'widget') { const w = ctx.widgets?.[q.widget]; body = w ? widgetBox(w, q.widget, title) : ctx.builder ? h('p.placeholder', null, 'Choose a saved widget in the settings of this block.') : null; }
   else if (!url) body = ctx.builder ? h('p.placeholder', null, 'Add a link or pick a file in the settings of this block.') : null;
   else if (q.type === 'image') { const img = h('img', { src: url, alt: q.help ?? '' }), [a] = links([{ label: q.help || q.label || 'Open', url: q.link }]); a?.replaceChildren(img); body = a ?? img; }
-  else if (q.type === 'video') body = player(q, url, frame);
-  else if (q.type === 'audio') body = h('audio', { src: url, controls: true, preload: 'metadata' });
+  else if (q.type === 'video') body = withChapters(q, player(q, url, frame));
+  else if (q.type === 'audio') body = withChapters(q, h('audio', { src: url, controls: true, preload: 'metadata' }));
   else if (q.type === 'pdf') body = h('div', null, frame(url), h('a', { href: url, target: '_blank', rel: 'noopener' }, t('Open the PDF in a new tab')));
   // Your own pages and forms are drawn by this app, so they need no sandbox; an uploaded file never gets this site's rights
   else if (q.type === 'embed') body = h('div', null, frame(embedUrl(url) || url, /^\/[pfc]\//.test(link) ? null : link.startsWith('/') ? 'allow-scripts allow-forms' : 'allow-scripts allow-same-origin allow-forms allow-popups'), h('p.openlink', null, h('a', { href: url, target: '_blank', rel: 'noopener' }, t('Open in a new tab'))));

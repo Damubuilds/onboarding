@@ -41,6 +41,7 @@ const WORDS = {
   'Saved. You can close this page and come back with the same link.': ['Guardado. Puedes cerrar esta página y volver con el mismo enlace.', 'Enregistré. Vous pouvez fermer cette page et revenir avec le même lien.'],
   'Offline. Your answers are kept on this device.': ['Sin conexión. Tus respuestas se guardan en este dispositivo.', 'Hors ligne. Vos réponses sont gardées sur cet appareil.'],
   'Section {n} of {total}': ['Sección {n} de {total}', 'Section {n} sur {total}'], 'Lesson {n} of {total}': ['Lección {n} de {total}', 'Leçon {n} sur {total}'], 'Form sections': ['Secciones del formulario', 'Sections du formulaire'], 'Start here': ['Empieza aquí', 'Commencez ici'],
+  'Continue where you left off': ['Continúa donde lo dejaste', 'Reprenez là où vous en étiez'], 'Chapters': ['Capítulos', 'Chapitres'],
   'Up next': ['A continuación', 'À suivre'], 'Notes': ['Notas', 'Notes'], 'Transcript': ['Transcripción', 'Transcription'], 'Your notes for this lesson': ['Tus notas de esta lección', 'Vos notes pour cette leçon'], 'Open or close all': ['Abrir o cerrar todo', 'Tout ouvrir ou fermer'],
   '{sections} lessons and {questions} questions.': ['{sections} lecciones y {questions} preguntas.', '{sections} leçons et {questions} questions.'],
   'Check': ['Revisar', 'À vérifier'], 'Done': ['Listo', 'Terminé'],

@@ -43,6 +43,8 @@ export const watchOnly = def => !def.sections.some(s => s.questions.some(isInput
 export const graded = q => CHOICES.includes(q.type) && q.correct?.length > 0;
 /** What clients receive: which questions are checked, never the right answers. */
 export const publicDef = def => ({ ...def, sections: def.sections.map(s => ({ ...s, questions: s.questions.map(({ correct, ...q }) => correct?.length ? { ...q, checked: true } : q) })) });
+/** "0:45 Meet the team", one per line, as places in a video or audio. */
+export const chaptersOf = text => String(text ?? '').split('\n').map(l => /^((?:(\d+):)?(\d{1,3}):([0-5]\d))\s+(.*\S)/.exec(l.trim())).filter(Boolean).map(([, time, h = 0, m, s, title]) => ({ time, title, at: h * 3600 + m * 60 + Number(s) }));
 export const answered = v => Array.isArray(v) ? v.length > 0 : v != null && String(v).trim() !== '';
 export const otherKey = name => name + '__other';
 export const letter = i => i < 26 ? String.fromCharCode(65 + i) : String(i + 1);
@@ -258,6 +260,7 @@ export function issuesOf(def) {
       else if (q.type === 'matrix' && !q.columns?.length) out.push(`${at} needs columns.`);
       else if (graded(q) && !q.correct.every(x => q.options.includes(x))) out.push(`The right answer of ${at} is not one of its options.`);
       else if (graded(q) && q.type !== 'checkbox' && q.correct.length > 1) out.push(`${at} lets people pick one option, so it can have only one right answer.`);
+      if (['video', 'audio'].includes(q.type) && chaptersOf(q.chapters).length < String(q.chapters ?? '').split('\n').filter(l => l.trim()).length) out.push(`A chapter of the ${BLOCKS[q.type].toLowerCase()} in "${s.title}" needs a time and a title, such as 0:45 Meet the team.`);
       if (q.type === 'widget' && !q.widget) out.push(`A saved widget in ${s.title} has not been chosen.`);
       condition(q.showIf, at);
       seen.set(q.name, q);

@@ -102,7 +102,7 @@ export const formTable = (items, act) => h('table.flist', null, h('thead', null,
 /** Every form, survey and visual onboard a client may open: folders inside folders, search, filters, progress. act: { start(item), link(item) } */
 export function catalogue(items, act, at = '') {
   const q = h('input', { type: 'search', placeholder: t('Search'), 'aria-label': t('Search') }), chips = h('div.chips'), dirs = h('div.dirs'), grid = h('div.found', { 'aria-live': 'polite' });
-  const filters = { all: ['All', () => true], todo: ['Not started', g => !started(g)], going: ['In progress', going], done: ['Finished', g => g.finished] }; let on = 'all';
+  const count = test => items.filter(test).length, filters = { all: ['All', () => true], todo: ['Not started', g => !started(g)], going: ['In progress', going], done: ['Finished', g => g.finished] }; let on = 'all';
   const pick = (label, all, list) => h('select', { 'aria-label': t(label), onchange: () => draw() }, h('option', { value: '' }, t(all)), list.map(([v, text]) => h('option', { value: v }, text)));
   const kinds = Object.keys(TYPES).filter(k => items.some(g => g.kind === k)), topics = [...new Set(items.map(g => g.course.topic).filter(Boolean))].sort(), kind = pick('Type', 'All types', kinds.map(k => [k, t(TYPES[k])])), topic = pick('Topic', 'All topics', topics.map(x => [x, x]));
   const within = (g, dir) => !dir || g.folder === dir || g.folder?.startsWith(dir + '/'), go = dir => { at = dir; draw(); };
@@ -110,13 +110,15 @@ export function catalogue(items, act, at = '') {
     const found = q.value.trim() || on !== 'all' || kind.value || topic.value, path = at ? at.split('/') : [], inside = [...new Set(items.filter(g => within(g, at) && g.folder && g.folder !== at).map(g => g.folder.split('/').slice(0, path.length + 1).join('/')))].sort();
     dirs.replaceChildren(...[at && crumbs([[t('Library'), () => go('')], ...path.map((x, i) => [x, () => go(path.slice(0, i + 1).join('/'))])]),
       !found && inside.length > 0 && h('div.dirgrid', null, inside.map(x => { const list = items.filter(g => within(g, x)), ok = list.filter(g => g.finished).length; return h('button.dir', { type: 'button', onclick: () => go(x) }, h('strong', null, x.split('/').at(-1)), h('small', null, [t(list.length === 1 ? '1 item' : '{n} items', { n: list.length }), ok > 0 && t('{n} finished', { n: ok })].filter(Boolean).join(' · '))); }))].filter(Boolean));
-    chips.replaceChildren(...Object.entries(filters).filter(([k, [, test]]) => k === on || items.some(test)).map(([k, [label]]) => h('button.chip', { type: 'button', 'aria-pressed': String(k === on), onclick: () => { on = k; draw(); } }, t(label))));
+    chips.replaceChildren(...Object.entries(filters).filter(([k, [, test]]) => k === on || items.some(test)).map(([k, [label]]) => h('button.chip', { type: 'button', 'aria-pressed': String(k === on), onclick: () => { on = k; draw(); } }, t(label), h('span', null, count(filters[k][1])))));
     const rows = items.filter(filters[on][1]).filter(g => (!kind.value || g.kind === kind.value) && (!topic.value || g.course.topic === topic.value)).filter(g => found ? within(g, at) : (g.folder ?? '') === at).filter(g => `${g.title} ${g.course.topic ?? ''} ${g.description} ${g.course.host ?? ''}`.toLowerCase().includes(q.value.trim().toLowerCase()));
     const cards = rows.filter(g => g.kind === 'guide'), forms = rows.filter(g => g.kind !== 'guide');
     grid.replaceChildren(...[cards.length > 0 && guideCards(cards, act), forms.length > 0 && formTable(forms, act), !rows.length && (!inside.length || found) && h('p.notetext', null, t('Nothing matches.'))].filter(Boolean)); };
   q.addEventListener('input', draw); draw();
-  const bar = [items.length > 3 && q, kinds.length > 1 && kind, topics.length > 1 && topic].filter(Boolean);
-  return h('div.catalogue', null, bar.length > 0 && h('div.catbar', null, bar), items.length > 1 && chips, dirs, grid);
+  const bar = [items.length > 1 && q, kinds.length > 1 && kind, topics.length > 1 && topic].filter(Boolean);
+  const next = items.filter(going).sort((a, b) => String(b.updated).localeCompare(String(a.updated)))[0] ?? items.find(g => !started(g)); // what they had open last, or the first new one
+  const lead = items.length > 1 && next && h('section.nextup', null, next.cover && h('a.cover', { href: act.link(next), tabindex: -1, 'aria-hidden': 'true', style: css(safeUrl(next.cover)) }), h('div', null, h('p.muted', null, t(started(next) ? 'Continue where you left off' : 'Up next')), h('h3', null, h('a', { href: act.link(next) }, next.title)), started(next) && strip(next.done.length, next.sections.length, next.sections)), h('button.btn.primary', { type: 'button', 'aria-label': `${actText(next)}: ${next.title}`, onclick: () => act.start(next) }, actText(next)));
+  return h('div.catalogue', null, lead, bar.length > 0 && h('div.catbar', null, bar), items.length > 1 && chips, dirs, grid);
 }
 /** One item of the library on a page of its own. */
 export const itemPage = (g, act) => [
