@@ -1,9 +1,9 @@
-import { h, api, toast, copy, dialog, field, theme, when, safeUrl, crumbs, inLines, kept, keep } from './ui.js';
+import { h, api, toast, copy, dialog, field, theme, when, safeUrl, fileUrl, size, crumbs, inLines, kept, keep, tool, icon, modeOf, modeButton, trying } from './ui.js';
 import { groupOf, isInput, isCourse, watchOnly, answered, hiddenNames, openSections, checkAnswer, answers, letter, fill, zoneName, EDITABLE, STATUS } from './rules.js';
 import { links, headerBar, footerBar, brand as logo } from './parts.js';
 import { t, setLang, lang } from './lang.js';
 import { API, page, key as keyOf } from './site.js';
-import { thread, composer, content } from './messages.js';
+import { live, askTime, content } from './messages.js';
 import { lessonOf, coverOf } from './blocks.js';
 import { hero, tabs, upNext, glance, layout, lessonsPanel, labelOf, length, countText, askText } from './course.js';
 
@@ -11,11 +11,14 @@ const app = document.getElementById('app');
 const kind = location.pathname.split('/').at(-2), key = keyOf();
 const base = `/api/r/${key}`, store = `onboarding:${key}`;
 let S; // everything the server knows about this response
+let L; // the conversation, kept up to date
+let me; // the client signed in on this device, if there is one
 let at = 0; // index among the open sections; equal to their number on the review page
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone; // a booking time is the client's own
 /** Set by the portal when this was opened from its library, so the trail leads back there. */
 const from = (() => { try { const x = JSON.parse(sessionStorage.getItem('library')); return x?.key === key ? x : null; } catch { return null; } })();
-const trail = (...here) => crumbs([...(from ? [[t('Library'), from.href + from.list], ...(from.folder ? from.folder.split('/') : []).map((x, i, a) => [x, `${from.href}in/${from.list}/${encodeURIComponent(a.slice(0, i + 1).join('/'))}`])] : []), ...here]);
+const desk = () => from?.href.replace(/#$/, '') ?? page('portal'); // the portal they came from, or yours
+const trail = (...here) => crumbs([me && [t('Dashboard'), desk()], ...(me && from ? [[from.name, from.href + from.list], ...(from.folder ? from.folder.split('/') : []).map((x, i, a) => [x, `${from.href}in/${from.list}/${encodeURIComponent(a.slice(0, i + 1).join('/'))}`])] : []), ...here]);
 const steps = () => openSections(S.def, S.data), course = () => isCourse(S.def), open = () => EDITABLE.includes(S.status) || editing;
 /** With "one after another" on, a lesson opens once the ones before it are done. */
 const nextUp = () => S.def.course?.inOrder && course() && open() && !editing ? steps().findIndex(s => !S.done.includes(s.id)) : -1, locked = i => nextUp() >= 0 && i > nextUp();
@@ -28,8 +31,16 @@ const brand = d => !parts.header && h('div.brand', null, logo(d)), headLinks = d
 function render(...content) { app.replaceChildren(...[parts.header && headerBar(parts.header), ...content, parts.footer && footerBar(parts.footer)].filter(Boolean)); }
 function dress(x, design) {
   parts = x.parts; setLang(x.language); document.documentElement.lang = lang();
-  theme(document.documentElement, design); if (kind === 'r') keep(`dark:${key}`, isCourse({ design }) && 'yes');
+  theme(document.documentElement, design);
   if (!document.getElementById('custom') && design.css) document.head.append(h('style', { id: 'custom' }, design.css));
+}
+/** The bar on top of every page here: back to the dashboard or sign in, book a time, light or dark. x: what the server sent for this page. */
+function topBar(x, d, before, middle, ...more) {
+  const c = x.course ?? x.def?.course, link = safeUrl(c?.booking), kindKey = `${kind}/${key}`;
+  const book = d.booking !== 'off' && !x.anonymous && (link ? h('a.btn.tool', { href: link, target: '_blank', rel: 'noopener', title: t('Book a time'), 'aria-label': t('Book a time') }, icon('cal'), h('span', null, t('Book a time')))
+    : tool('cal', t('Book a time'), () => askTime(kind === 'r' ? base + '/book' : me ? '/api/portal/book' : '/api/book', kind !== 'r' && !me, () => L?.refresh())));
+  const signIn = () => { if (trying) return toast(t('This is a preview, so nothing is sent.'), true); try { sessionStorage.setItem('next', kindKey); } catch { /* private mode: they open the link again */ } location.href = page('portal'); };
+  return h('div.top', null, before, me && tool('back', t('Dashboard'), desk(), '.back'), brand(d), headLinks(d), middle || h('span.grow'), ...more, h('div.tools', null, L?.button(act(messages)), book, modeButton(d), !me && !editing && tool('user', t('Sign in'), signIn, '.signin')));
 }
 const footer = d => (d.footer || d.footerLinks?.length > 0) && h('footer.foot', null, d.footer, links(d.footerLinks));
 const pageTitle = (title, lead, kicker) => h('header', null, kicker && h('p.kicker', null, kicker), h('h1', { tabindex: -1 }, title), lead && h('p.lead', null, lead));
@@ -41,18 +52,18 @@ async function start() {
     if (slug) return location.replace(page('f', slug));
     throw Object.assign(new Error(t('There is no open form right now. Ask us for your link.')), { status: 404 });
   }
-  const f = await api('GET', `/api/f/${encodeURIComponent(key)}`);
+  const f = await api('GET', `/api/f/${encodeURIComponent(key)}`); me = f.me;
   dress(f, f.design);
   document.title = [f.title, f.design.brand].filter(Boolean).join(' | ');
   const err = h('p.err', { role: 'alert' });
   const input = (label, name, type, autocomplete, required) => h('div.q', null, h('label', { for: name }, label, required && h('span.req', null, t(' Required'))), h('input', { id: name, name, type, autocomplete, required }));
-  const look = isCourse(f), blocks = f.blocks.length > 0 && h('div.blocks', null, content(f.blocks, { widgets: parts.widgets })), top = !parts.header && (f.design.brand || f.design.logo || f.design.headerLinks?.length > 0) && h('div.top', null, brand(f.design), h('span.grow'), headLinks(f.design));
+  const look = isCourse(f), blocks = f.blocks.length > 0 && h('div.blocks', null, content(f.blocks, { widgets: parts.widgets })), top = topBar(f, f.design), known = me && !f.anonymous;
   const minutes = f.sections.reduce((a, s) => a + s.minutes, 0);
   const book = look && safeUrl(f.course.booking);
   const form = h('form.card.q', { onsubmit: async e => {
         e.preventDefault();
         const btn = e.target.querySelector('.primary'); btn.disabled = true; err.textContent = '';
-        try { location.href = page('r', (await api('POST', `/api/f/${key}/start`, Object.fromEntries(new FormData(e.target)))).token); }
+        try { location.href = page('r', (await (known ? api('POST', '/api/portal/start', { slug: key }) : api('POST', `/api/f/${key}/start`, Object.fromEntries(new FormData(e.target))))).token); }
         catch (x) { err.textContent = x.message; btn.disabled = false; }
       } },
       look && h('h2', null, t('Start here')), h('ul.facts', { style: 'margin-top:0' },
@@ -60,12 +71,13 @@ async function start() {
         minutes > 0 && h('li', null, t('Takes about {time}.', { time: length(minutes) })),
         h('li', null, t(f.questions ? 'Every answer saves as you type.' : 'Your progress is saved after every lesson.')),
         (f.questions > 0 || !f.anonymous) && h('li', null, t(f.anonymous ? 'Your answers are anonymous.' : 'You get a private link, so you can stop and come back on any device.'))),
-      !f.anonymous && h(look ? 'div.line' : 'div', null, input(t('Your name'), 'name', 'text', 'name', true), input(t('Work email'), 'email', 'email', 'email', true), input(t('Company'), 'company', 'text', 'organization')),
-      err, h('div.go', null, book && h('a.btn', { href: book, target: '_blank', rel: 'noopener' }, t('Book a call')), f.canResume && h('button.btn', { type: 'button', onclick: async () => {
+      known && h('p.signed', null, h('strong', null, me.name || me.email), h('small', null, t(me.begun ? 'You already started this. Your answers are waiting.' : 'Signed in as {email}', me))),
+      !f.anonymous && !known && h(look ? 'div.line' : 'div', null, input(t('Your name'), 'name', 'text', 'name', true), input(t('Work email'), 'email', 'email', 'email', true), input(t('Company'), 'company', 'text', 'organization')),
+      err, h('div.go', null, book && h('a.btn', { href: book, target: '_blank', rel: 'noopener' }, t('Book a call')), f.canResume && !known && h('button.btn', { type: 'button', onclick: async () => {
         const email = document.getElementById('email');
         if (!email.reportValidity()) return;
         try { await api('POST', `/api/f/${key}/resume`, { email: email.value }); toast(t('If you already started, your link is on its way to that email.')); } catch (x) { toast(x.message, true); }
-      } }, t('Email me my existing link')), h('button.btn.primary', null, t('Start'))));
+      } }, t('Email me my existing link')), h('button.btn.primary', null, t(known && me.begun ? 'Continue' : 'Start'))));
   const image = coverOf(f.course, f.sections);
   if (!look) return render(top, h('main', null, h('div.page', null, trail([f.title])), h('div.page.paper', null, image ? [hero({ title: f.title, label: labelOf(f.course), meta: [countText(f.sections), length(minutes)].filter(Boolean).join(' · '), image, slim: true }), f.description && h('p.lead', { style: 'margin:0 0 24px' }, f.description)] : pageTitle(f.title, f.description, labelOf(f.course)), blocks, form), h('div.page', null, f.sections.length > 1 && lessonsPanel(f.sections, { cover: image }), footer(f.design))));
   const go = () => { const name = document.getElementById('name'); if (name) { form.scrollIntoView({ block: 'center' }); name.focus({ preventScroll: true }); } else form.requestSubmit(); };
@@ -122,26 +134,27 @@ function sideList() {
     const c = counts(s, hidden), done = S.done.includes(s.id);
     return h('li', null, h(`button${c.bad ? '.bad' : done ? '.done' : ''}`, { type: 'button', 'aria-current': i === at ? 'step' : null, onclick: () => go(i) },
       h('span', null, s.title), h('small', null, c.bad ? t('Check') : done ? t('Done') : c.total ? `${c.filled}/${c.total}` : '')));
-  }), h('li', null, h('button', { type: 'button', 'aria-current': at === steps().length ? 'step' : null, onclick: () => go(steps().length) }, h('span', null, t('Review and submit')))), h('li.phonecopy', null, h('button', { type: 'button', onclick: act(messages) }, h('span', null, t('Message us')))), h('li.phonecopy', null, h('button', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, h('span', null, t('Copy my link')))))];
+  }), h('li', null, h('button', { type: 'button', 'aria-current': at === steps().length ? 'step' : null, onclick: () => go(steps().length) }, h('span', null, t('Review and submit')))), h('li.phonecopy', null, h('button', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, h('span', null, t('Copy my link')))))];
 }
 
 const act = fn => async e => { try { await fn(e); } catch (x) { toast(x.message, true); } };
 /** The conversation, open to the client at any point of the form. */
-async function messages() {
-  const box = h('div'), draw = async () => { S.messages = (await api('GET', base)).messages; box.replaceChildren(thread(S.messages, S.def.design.brand)); };
-  await draw();
-  dialog(t('Messages'), h('div', null, box, composer(async text => { await api('POST', `${base}/message`, { text }); await draw(); })));
+async function messages() { // the course look has them under the player
+  if (talk?.isConnected) { talk.pick('ask'); talk.scrollIntoView({ block: 'center' }); return talk.querySelector('textarea').focus({ preventScroll: true }); }
+  dialog(t('Messages'), L.box());
 }
+const copyTool = () => tool('link', t('Copy my link'), () => copy(location.href.split('#')[0]), '.copy');
+const sharedCard = () => S.shared?.length > 0 && h('section.card.noprint', { style: 'margin-top:20px' }, h('h2', null, t('Files from us')), h('ul.rows', null, S.shared.map(f => h('li', null, h('a', { href: fileUrl(f.id, f.token), target: '_blank', rel: 'noopener' }, f.name), h('span', null, size(f.size))))));
 /** The course look: the player or a title picture, progress, the lesson, then the tabs. */
 let talk;
 const place = () => trail([S.def.title, () => go(0)], [steps()[at]?.title ?? ending()]);
 function courseFrame(body, stage, lesson) {
   const d = S.def.design, c = S.def.course ?? {}, list = steps(), lessons = list.map(lessonOf), cover = coverOf(c, lessons);
   const o = { cover, done: S.done, at, locked, open: i => go(i), after: [!watchOnly(S.def) && h('button.also', { type: 'button', 'aria-current': at === list.length ? 'step' : null, onclick: () => go(list.length) }, ending()), h('button.also.phonecopy', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, t('Copy my link'))] };
-  const ask = () => h('div', null, thread(S.messages, d.brand), composer(async text => { await api('POST', `${base}/message`, { text: list[at] ? `${list[at].title}: ${text}` : text }); S.messages = (await api('GET', base)).messages; talk.pick('ask'); }));
+  const ask = () => L.box(text => list[at] && text.trim() ? `${list[at].title}: ${text}` : text);
   saveLabel = h('span.save', { role: 'status' }, open() ? t(Object.keys(pending).length ? 'Saving' : 'Saved') : '');
-  talk = tabs({ description: S.def.description, course: c, lessons }, o, ask, lesson);
-  render(h('div.top', null, brand(d), headLinks(d), progress(), saveLabel, h('button.btn', { type: 'button', onclick: () => { talk.pick('ask'); talk.scrollIntoView({ block: 'center' }); talk.querySelector('textarea').focus({ preventScroll: true }); } }, t('Message us')), h('button.btn.copy', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, t('Copy my link'))),
+  talk = tabs({ description: S.def.description, course: { ...c, files: [...c.files ?? [], ...(S.shared ?? []).map(f => ({ label: f.name, size: size(f.size), href: fileUrl(f.id, f.token) }))] }, lessons }, o, ask, lesson);
+  render(topBar(S, d, null, progress(), saveLabel, copyTool()),
     layout([place(), stage, body, talk, footer(d)], [upNext(lessons, o), lessonsPanel(lessons, o), glance(c, lessons)]));
 }
 function frame(content, stage, lesson) {
@@ -150,8 +163,8 @@ function frame(content, stage, lesson) {
   saveLabel = h('span.save', { role: 'status' }, t(Object.keys(pending).length ? 'Saving' : 'Saved'));
   const menu = h('button.btn.menu', { type: 'button', 'aria-controls': 'sections', 'aria-expanded': 'false', onclick: () => menu.setAttribute('aria-expanded', side.classList.toggle('open')) }, t('Sections'));
   const fold = h('button.fold', { type: 'button', 'aria-controls': 'sections', 'aria-expanded': String(!away), 'aria-label': t('Form sections'), onclick: () => { const off = shell.classList.toggle('folded'); keep('menu', off && 'away'); fold.setAttribute('aria-expanded', String(!off)); } }, '☰');
-  const shell = h(away ? 'div.shell.folded' : 'div.shell', null, side, h('main', null, h('div.folder', null, fold), h('div.page', null, place()), content, footer(d)));
-  render(h('div.top', null, menu, brand(d), headLinks(d), progress(), saveLabel, h('button.btn.copy', { type: 'button', onclick: act(messages) }, t('Message us')), h('button.btn.copy', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, t('Copy my link'))),
+  const shell = h(away ? 'div.shell.folded' : 'div.shell', null, side, h('main', null, h('div.folder', null, fold), h('div.page', null, place()), content, h('div.page', null, sharedCard()), footer(d)));
+  render(topBar(S, d, menu, progress(), saveLabel, copyTool()),
     shell);
 }
 
@@ -221,7 +234,7 @@ function section(problem) {
   // In the course look the first video or picture of a lesson plays on top instead of inside the page
   const lead = course() && ['video', 'image', 'embed', 'html', 'widget', 'pdf', 'audio'].includes(s.questions[0]?.type) ? s.questions[0] : null, shown = lead && draw(lead), rest = s.questions.filter(q => q !== lead);
   const asks = s.questions.some(isInput), last = at === steps().length - 1, only = watchOnly(S.def);
-  const agencyNote = S.status === 'changes' && S.messages.findLast(m => m.kind === 'agency');
+  const agencyNote = S.status === 'changes' && S.asked;
   const form = h('form', { novalidate: true, onsubmit: act(async e => {
     e.preventDefault();
     const hidden = hiddenNames(S.def, S.data), wrongOnes = () => s.questions.filter(q => isInput(q) && !hidden.has(q.name) && showError(q));
@@ -240,7 +253,7 @@ function section(problem) {
   open() && !S.done.includes(s.id) && s.questions.some(mustWatch) && h('p.help.mustwatch', { style: 'margin-top:14px' }, t('Watch the video to the end to finish this lesson.')),
   h('div.go', null, at > 0 && h('button.btn', { type: 'button', onclick: () => go(at - 1) }, t('Back')), asks && open() && h('button.btn', { type: 'button', onclick: async () => { if (await save()) toast(t('Saved. You can close this page and come back with the same link.')); } }, t('Save')),
     h('button.btn.primary', null, (last ? '' : S.def.design.nextLabel) || t(!open() ? last ? 'Back to the end' : 'Next lesson' : only ? last ? 'Finish' : 'Mark complete and continue' : last ? 'Review answers' : asks ? 'Save and continue' : 'Continue'))));
-  const note = agencyNote && h('div.notice', null, h('strong', null, t('We asked for a few changes')), agencyNote.text), about = course() && lessonOf(s), facts = about && [t('Lesson {n} of {total}', { n: at + 1, total: steps().length }), t(about.kind), askText(about), length(s.minutes)].filter(Boolean).join(' · ');
+  const note = agencyNote && h('div.notice', null, h('strong', null, t('We asked for a few changes')), agencyNote), about = course() && lessonOf(s), facts = about && [t('Lesson {n} of {total}', { n: at + 1, total: steps().length }), t(about.kind), askText(about), length(s.minutes)].filter(Boolean).join(' · ');
   const mine = 'note:' + s.id, lesson = { transcript: s.transcript, note: (open() || S.data[mine]) && (() => h('div.q', null, h('label', { for: 'mynote' }, t('Your notes for this lesson')), h('textarea', { id: 'mynote', rows: 6, maxlength: 5000, readonly: !open(), value: S.data[mine] ?? '', oninput: e => change(mine, e.target.value) }))) };
   if (course()) frame(h('div.page', null, note, shown ? h('section.cpanel.title', null, s.module && h('p.kicker', null, s.module), h('h1', { tabindex: -1 }, s.title), h('p.muted', null, facts), s.description && h('p.lead', null, s.description)) : s.description && h('p.lead', { style: 'margin:0 0 18px' }, s.description), form), shown ? h('div.stage', null, shown) : hero({ title: s.title, label: s.module, meta: facts, image: about.thumb || S.def.course?.cover, slim: true }), lesson);
   else frame(h('div.page.paper', null, pageTitle(s.title, s.description, t('Section {x}', { x: letter(at) })), note, form));
@@ -300,7 +313,7 @@ function status() {
   };
   const account = h('form', { onsubmit: async e => { e.preventDefault(); try { await api('POST', `${base}/account`, Object.fromEntries(new FormData(e.target))); location.href = page('portal'); } catch (x) { toast(x.message, true); } } },
     h('p', { style: 'margin-bottom:14px' }, t('Set a password to see all your forms and payments in one place.')), h('div.q', null, h('label', { for: 'newpw' }, t('New password')), h('p.help', null, t('At least 10 characters')), h('input', { id: 'newpw', name: 'password', type: 'password', autocomplete: 'new-password', minlength: 10, required: true })), h('div.go', null, h('button.btn.primary', null, t('Create a login'))));
-  render(h('div.top', null, brand(d), h('span.grow'), headLinks(d), h('button.btn.copy', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, t('Copy my link'))),
+  render(topBar(S, d, null, null, copyTool()),
     h('main', null, h('div.page', null, trail([S.def.title, course() && (() => go(0))], [t('Your answers')]), h('section.card.success', null, h('h1', { tabindex: -1 }, f.title), f.message && h('p.lead', null, f.message)), course() && h('div.go.noprint', { style: 'margin-bottom:20px' }, h('button.btn', { type: 'button', onclick: () => go(0) }, t('Watch again'))), f.blocks?.length > 0 && h('div.blocks.noprint', null, content(f.blocks, { data: S.data, client: S.client, widgets: parts.widgets })),
       h('section.card.noprint', null, h('h2', null, t('Where things stand')), S.submitted && h('p', null, t('Submitted {when}', { when: when(S.submitted) })),
         h('ol.track-status', null, order.map((s, i) => h(`li${i < now || S.status === 'complete' ? '.done' : i === now ? '.now' : ''}`, { 'aria-current': i === now ? 'step' : null }, t(STATUS[s]))))),
@@ -310,20 +323,21 @@ function status() {
         safeUrl(f.payUrl) && h('div.go', null, h('a.btn.primary', { href: f.payUrl, target: '_blank', rel: 'noopener' }, t('Go to payment')))),
       payLabel && S.paid && h('section.card.noprint', null, h('h2', null, payLabel), h('p', null, t('Payment received. Thank you.'))),
       h('section.card.noprint', null, h('h2', null, t('Messages')),
-        thread(S.messages, d.brand), composer(async text => { await api('POST', `${base}/message`, { text }); await load(); status(); }),
+        L.box(),
         S.support && h('p.help', { style: 'margin-top:14px' }, t('Or email '), h('a', { href: `mailto:${S.support}` }, S.support))),
-      S.canAccount && h('section.card.noprint', null, h('h2', null, t('Create a login')), account),
+      sharedCard(), S.canAccount && h('section.card.noprint', null, h('h2', null, t('Create a login')), account),
       h('div.go.noprint', { style: 'margin-bottom:20px' }, h('h2', null, t('Your answers')), h('div', { style: 'display:flex;gap:10px' }, h('button.btn', { type: 'button', onclick: () => print() }, t('Print')), h('a.btn', { href: `${API}${base}/pdf` }, t('Download PDF')))),
       answerCards(new Map(), false), footer(d))));
 }
 
 async function load() {
-  S = await api('GET', base);
+  S = await api('GET', base); me = S.me;
   dress(S, S.def.design);
   document.title = [S.def.title, S.def.design.brand].filter(Boolean).join(' | ');
+  if (L) L.list = S.messages; else L = live(base, S.messages, S.def.design.brand, S.maxUpload);
 }
 
-if (kind === 'r' && kept(`dark:${key}`)) app.firstElementChild?.classList.add('dark'); // opened before, and it was a visual onboard
+document.documentElement.dataset.mode = modeOf(); // the waiting picture is already light or dark
 const editing = location.hash.startsWith('#edit'); // a team member correcting answers
 try {
   if (kind === 'f' || kind === 'c') await start(); // /c/ is the address of a visual onboard

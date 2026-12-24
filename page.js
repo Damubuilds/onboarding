@@ -11,8 +11,8 @@ async function start() { try {
   document.title = meta.seoTitle || p.title;
   if (!trying && meta.description) document.head.append(h('meta', { name: 'description', content: meta.description }));
   if (!trying && (meta.noindex || meta.who === 'clients')) document.head.append(h('meta', { name: 'robots', content: 'noindex' }));
-  setLang(p.language); document.documentElement.lang = lang(); theme(document.documentElement, { ...p.design, width: meta.width || 900 });
-  const main = h('main.bands', null, p.client && meta.crumbs !== false && h('div.band', null, h('div.bandin', null, crumbs([[t('Library'), page('portal')], [p.title]]))),
+  setLang(p.language); document.documentElement.lang = lang(); theme(document.documentElement, { ...p.design, width: meta.width || 900, mode: 'light' });
+  const main = h('main.bands', null, p.client && meta.crumbs !== false && h('div.band', null, h('div.bandin', null, crumbs([[t('Dashboard'), page('portal')], [p.title]]))),
     meta.showTitle && h('div.band', null, h('div.bandin', null, h('h1', null, p.title))), bands(p.blocks, { widgets: p.widgets, builder: trying }), p.parts.map(x =>
     x.kind === 'html' ? sandbox(h('iframe', { title: p.title, 'data-grow': true, scrolling: 'no', style: style + 'height:60px' }), { html: x.html, css: p.css, js: p.js, width: meta.width }, true)
       : x.kind === 'form' ? h('div', { style: box }, h('iframe', { src: page('f', x.id), title: 'Form', style: style + 'height:900px' }))
@@ -25,7 +25,7 @@ async function start() { try {
 } catch (e) {
   if (e.status !== 401) return message(e.message, h('button.btn.primary', { type: 'button', onclick: () => location.reload() }, t('Try again')));
   // The portal brings them back here once they are signed in
-  message(t('This page is for clients. Sign in to see it.'), h('a.btn.primary', { href: page('portal'), onclick: () => { try { sessionStorage.setItem('next', key()); } catch { /* private mode: they open the link again */ } } }, t('Sign in')));
+  message(t('This page is for clients. Sign in to see it.'), h('a.btn.primary', { href: page('portal'), onclick: () => { try { sessionStorage.setItem('next', 'p/' + key()); } catch { /* private mode: they open the link again */ } } }, t('Sign in')));
 } }
 if (trying) window.tryAgain = start; // called after every change in the page editor
 await start();

@@ -1,26 +1,29 @@
 // The client's own area: sign in, forms, payments, files and details.
-import { h, api, toast, theme, size, when, fileUrl, trying, crumbs, inLines } from './ui.js';
-import { thread, composer, content } from './messages.js';
+import { h, api, toast, theme, size, when, fileUrl, trying, crumbs, inLines, icon, tool, modeOf, modeButton, dialog, fileLibrary } from './ui.js';
+import { live, askTime, content } from './messages.js';
 import { headerBar, footerBar, brand } from './parts.js';
 import { t, setLang, lang } from './lang.js';
 import { key, page } from './site.js';
-import { catalogue, itemPage, length } from './course.js';
+import { catalogue, itemPage, length, guideCards, formTable } from './course.js';
 
 const app = document.getElementById('app');
 let C; // how this portal looks
+let L; // the conversation, kept up to date
 const slug = key(), query = slug ? '?portal=' + encodeURIComponent(slug) : '';
 
 const field = (label, name, type = 'text', auto, value, extra) => h('div.q', null, h('label', { for: name }, label), extra?.help && h('p.help', null, extra.help), h('input', { id: name, name, type, autocomplete: auto, value, required: extra?.required, minlength: extra?.min }));
 const title = text => h('header', null, h('h1', { tabindex: -1 }, text));
-function render(actions, ...body) {
-  const p = C.parts;
-  app.replaceChildren(...[p.header && headerBar(p.header), (!p.header || actions) && h('div.top', null, !p.header && h('div.brand', null, brand(C.def.design)), h('span.grow'), actions), h('main', null, h('div.page', null, body)), p.footer && footerBar(p.footer)].filter(Boolean));
+/** nav: the menu beside the page, once they are signed in. */
+function render(nav, actions, ...body) {
+  const p = C.parts, menu = nav && h('button.btn.menu.tool', { type: 'button', 'aria-label': t('Menu'), 'aria-controls': 'pages', 'aria-expanded': 'false', onclick: () => menu.setAttribute('aria-expanded', nav.classList.toggle('open')) }, icon('menu'));
+  const main = h('main', null, h('div.page', null, body));
+  app.replaceChildren(...[p.header && headerBar(p.header), h('div.top', null, menu, !p.header && h('div.brand', null, brand(C.def.design)), h('span.grow'), h('div.tools', null, actions, modeButton(C.def.design))), nav ? h('div.shell.dash', null, nav, main) : main, p.footer && footerBar(p.footer)].filter(Boolean));
   if (!trying) app.querySelector('h1')?.focus({ preventScroll: true }); // the builder keeps the cursor while you type
 }
 function form(heading, fields, label, send, ...more) {
   const lead = C.def.signIn && h('p.lead', { style: 'margin:-20px 0 30px;white-space:pre-line' }, C.def.signIn);
   const err = h('p.err', { role: 'alert' });
-  render(null, title(heading), lead, h('form.card.q', { onsubmit: async e => {
+  render(null, null, title(heading), lead, h('form.card.q', { onsubmit: async e => {
     e.preventDefault();
     const b = e.target.querySelector('.primary'); b.disabled = true; err.textContent = '';
     try { await send(Object.fromEntries(new FormData(e.target))); } catch (x) { err.textContent = x.message; } finally { b.disabled = false; }
@@ -35,49 +38,97 @@ const ask = isNew => form(t(isNew ? 'Create an account' : 'Forgot your password?
 const choose = token => form(t('Choose a password'), [field(t('New password'), 'password', 'password', 'new-password', '', { required: true, min: 10, help: t('At least 10 characters') })], t('Save password'),
   async v => { await api('POST', '/api/portal/password', { token, ...v }); history.replaceState(null, '', location.pathname + location.search); await home(); }, quiet(t('Back to sign in'), () => signIn()));
 
-async function home() {
+async function home(quietly) {
   let me;
   try { me = await api('GET', '/api/portal/me' + query); } catch (e) { if (e.status === 401) return signIn(); throw e; }
-  try { const next = !trying && sessionStorage.getItem('next'); if (next) { sessionStorage.removeItem('next'); return location.replace(page('p', next)); } } catch { /* private mode */ }
+  try { const next = !trying && sessionStorage.getItem('next'); if (next) { sessionStorage.removeItem('next'); const [, kind, name] = /^([pfcr])\/([\w%.-]+)$/.exec(next) ?? []; if (kind) return location.replace(page(kind, name)); } } catch { /* private mode */ }
+  if (L) L.list = me.messages; else L = live('/api/portal', me.messages, C.def.design.brand, me.maxUpload);
+  L.onnew = async () => { if (!document.querySelector('dialog[open]') && ![...app.querySelectorAll('main input, main textarea')].some(x => x.value && x.type !== 'hidden' && x.value !== x.defaultValue)) await home(true); }; // a reply can also mean a confirmed booking or a new file
   const card = (heading, rows, none) => h('section.card', null, h('h2', null, heading), rows.length ? h('ul.rows', null, rows) : h('p.notetext', null, none));
   const details = h('form', { onsubmit: async e => { e.preventDefault(); try { await api('PUT', '/api/portal/me', Object.fromEntries(new FormData(details))); toast(t('Details saved')); await home(); } catch (x) { toast(x.message, true); } } },
     h('div.two', null, field(t('Name'), 'name', 'text', 'name', me.name, { required: true }), field(t('Company'), 'company', 'text', 'organization', me.company), field(t('Phone'), 'phone', 'tel', 'tel', me.phone)),
     h('p.help', { style: 'margin:24px 0 12px' }, t('Leave the password empty to keep the current one.')), h('div.two', null, field(t('Current password'), 'current', 'password', 'current-password'), field(t('New password'), 'password', 'password', 'new-password', '', { min: 10 })), h('div.go', null, h('button.btn.primary', null, t('Save details'))));
   const first = me.name.split(' ')[0] || me.email, { title: hello, welcome, pages, widgets } = me.portal;
-  const has = type => pages.some(p => p.blocks.some(b => b.type === type)), guides = me.library.filter(g => g.kind === 'guide'), shown = pages.filter(p => p.id !== 'guides' || guides.length);
+  const has = type => pages.some(p => p.blocks.some(b => b.type === type)), guides = me.library.filter(g => g.kind === 'guide'), forms = me.library.filter(g => g.kind !== 'guide'), shown = pages.filter(p => (p.id !== 'guides' || guides.length) && (p.id !== 'payments' || me.payments.length));
   const shelf = g => shown.find(p => p.blocks.some(b => ['library', g.kind === 'guide' ? 'guides' : 'forms'].includes(b.type))) ?? shown.find(p => p.blocks.some(b => b.type === 'forms')) ?? shown[0]; // the page that lists this item
   const act = { link: g => '#open/' + (g.token ?? g.slug), async start(g) { try {
     if (trying) throw new Error('This is a preview. In the real portal this opens it.');
     const token = g.token ?? (!g.anonymous && (await api('POST', '/api/portal/start', { slug: g.slug })).token);
-    try { sessionStorage.setItem('library', JSON.stringify({ key: token || g.slug, href: `${location.href.split('#')[0]}#`, list: shelf(g).id, folder: g.folder })); } catch { /* private mode: no way back in the trail */ }
+    try { sessionStorage.setItem('library', JSON.stringify({ key: token || g.slug, href: `${location.href.split('#')[0]}#`, list: shelf(g).id, name: t(shelf(g).title), folder: g.folder })); } catch { /* private mode: no way back in the trail */ }
     location.href = token ? page('r', token) : page(g.kind === 'guide' ? 'c' : 'f', g.slug);
   } catch (e) { toast(e.message, true); } } };
   let dir = '';
   const shelfOf = (heading, items) => h('section', null, h('h2', { style: 'margin-bottom:16px' }, heading), items.length ? catalogue(items, act, dir) : h('p.notetext', null, t('Nothing here yet.')));
+  const pageOf = type => { const p = shown.find(p => p.blocks.some(b => b.type === type)) ?? (['guides', 'forms'].includes(type) && shown.find(p => p.blocks.some(b => b.type === 'library'))); return p && '#' + p.id; };
+  const more = type => pageOf(type) && h('a.more', { href: pageOf(type) }, t('See all')), head = (text, extra) => h('div.sechead', null, h('h2', null, text), extra);
+  const coming = me.bookings.filter(b => ['requested', 'confirmed'].includes(b.state) && new Date(b.starts) > new Date()).sort((a, b) => a.starts.localeCompare(b.starts)), late = me.bookings.filter(b => !coming.includes(b));
+  const bookTool = extra => h('button.btn' + (extra ?? ''), { type: 'button', onclick: () => askTime('/api/portal/book', false, () => home(true)) }, icon('cal'), t('Book a time'));
+  const bookingRow = b => h('li', null, h('span.day', { 'aria-hidden': 'true' }, h('b', null, new Date(b.starts).getDate()), new Date(b.starts).toLocaleDateString(lang(), { month: 'short' })), h('span', null, b.title, h('small', null, [when(b.starts), length(b.minutes)].filter(Boolean).join(', '))), h(`span.st.${b.state}`, null, t(b.status)));
+  const from = f => [f.who === 'agency' ? t('From us') : t('From you'), f.form].filter(Boolean).join(', ');
+  /** What waits for them, most pressing first. */
+  const news = () => [L.unread > 0 && { name: 'chat', hot: true, title: L.unread === 1 ? t('1 new message') : t('{n} new messages', { n: L.unread }), text: L.list.findLast(m => m.fresh).text, href: pageOf('messages'), label: 'Read' },
+    ...me.library.filter(g => g.status === 'changes').map(g => ({ name: 'form', hot: true, title: g.title, text: t('We asked for a few changes'), go: () => act.start(g), label: 'Open' })),
+    ...me.library.filter(g => ['invited', 'draft'].includes(g.status)).map(g => ({ name: g.kind === 'guide' ? 'play' : 'form', title: g.title, text: g.status === 'invited' ? t('Sent to you, not started yet') : t('{done} of {n} parts done', { done: g.done.length, n: g.sections.length }), go: () => act.start(g), label: g.status === 'invited' ? 'Start' : 'Continue' })),
+    ...coming.slice(0, 2).map(b => ({ name: 'cal', title: b.title, text: `${when(b.starts)}, ${t(b.status)}`, href: pageOf('bookings'), label: 'Open' }))].filter(Boolean);
+  const newsList = (list, after) => h('ul.news', null, list.map(x => h(x.hot ? 'li.hot' : 'li', null, icon(x.name), h('span', null, h('strong', null, x.title), h('small', null, x.text)), x.go ? h('button.btn', { type: 'button', 'aria-label': `${t(x.label)}: ${x.title}`, onclick: () => { after?.(); x.go(); } }, t(x.label)) : x.href && h('a.btn', { href: x.href, 'aria-label': `${t(x.label)}: ${x.title}`, onclick: after }, t(x.label)))));
+  const tile = (name, label, value, note, href) => h(href ? 'a.tile' : 'div.tile', { href }, icon(name), h('small', null, label), h('b', null, value), h('span', null, note));
+  const dashboard = () => {
+    const box = h('div.dashboard'), open = g => g.token && !g.finished;
+    return L.watch(box, () => {
+      const todo = news(), count = list => { const mine = list.filter(g => g.token); return `${mine.filter(g => g.finished).length}/${mine.length}`; }, last = L.list.at(-1);
+      box.replaceChildren(...[h('div.tilerow', null, guides.length > 0 && tile('play', t('Visual onboards'), count(guides), t('finished'), pageOf('guides')), tile('form', t('Forms'), count(forms), t('finished'), pageOf('forms')), tile('chat', t('Messages'), L.unread, t(L.unread === 1 ? 'new message' : 'new messages'), pageOf('messages')),
+        tile('cal', t('Next booking'), coming[0] ? new Date(coming[0].starts).toLocaleDateString(lang(), { day: 'numeric', month: 'short' }) : t('None'), coming[0] ? new Date(coming[0].starts).toLocaleTimeString(lang(), { timeStyle: 'short' }) : t('Ask for a time'), pageOf('bookings'))),
+      h('div.dashcols', null, h('div', null, h('section.card', null, head(t('Needs your attention')), todo.length ? newsList(todo) : h('p.notetext', null, t('You are all caught up.'))),
+        guides.length > 0 && h('section', null, head(t('Your visual onboarding'), more('guides')), guideCards([...guides].sort((a, b) => !!open(b) - !!open(a)).slice(0, 2), act)),
+        forms.length > 0 && h('section', null, head(t('Your forms'), more('forms')), formTable([...forms].sort((a, b) => !!open(b) - !!open(a)).slice(0, 5), act)), !me.library.length && h('section.card', null, h('p.notetext', null, t('Nothing here yet.')))),
+      h('div', null, h('section.card', null, head(t('Messages'), more('messages')), last ? h('a.lastmsg', { href: pageOf('messages') }, h('small', null, `${last.kind === 'client' ? t('You') : C.def.design.brand || t('Us')}, ${when(last.at)}`), last.text) : h('p.notetext', null, t('No messages yet. Ask us anything.')), pageOf('messages') && h('a.btn', { href: pageOf('messages') }, icon('chat'), t(last ? 'Answer' : 'Write to us'))),
+        h('section.card', null, head(t('Your bookings'), more('bookings')), coming.length ? h('ul.rows', null, coming.slice(0, 3).map(bookingRow)) : h('p.notetext', null, t('Nothing planned.')), bookTool()),
+        h('section.card', null, head(t('Your files'), more('files')), me.files.length ? h('ul.rows', null, me.files.slice(0, 4).map(f => h('li', null, h('span', null, h('a', { href: fileUrl(f.id, f.token), target: '_blank', rel: 'noopener' }, f.name), h('small', null, from(f)))))) : h('p.notetext', null, t('No files yet.')))))].filter(Boolean));
+    });
+  };
+  const send = h('input.vh', { type: 'file', id: 'sendfile', multiple: true, onchange: async () => {
+    for (const file of [...send.files]) {
+      if (file.size > me.maxUpload) { toast(t('{file} is larger than {n} MB.', { file: file.name, n: Math.round(me.maxUpload / 1048576) }), true); continue; }
+      const note = toast(t('Uploading {file}', { file: file.name }), false, true);
+      try { await api('POST', '/api/portal/attach', null, file); toast(t('{file} uploaded', { file: file.name })); } catch (e) { toast(t('{file} did not upload. {why}', { file: file.name, why: e.message }), true); } finally { note.remove(); }
+    }
+    send.value = ''; await home(true);
+  } });
   const BLOCKS = {
+    dashboard,
     library: x => shelfOf(x || t('Library'), me.library),
     guides: x => shelfOf(x || t('Your visual onboarding'), guides),
-    forms: x => shelfOf(x || t('Your forms'), has('guides') ? me.library.filter(g => g.kind !== 'guide') : me.library),
-    messages: x => h('section.card', null, h('h2', null, x || t('Messages')), thread(me.messages, C.def.design.brand), composer(async text => { await api('POST', '/api/portal/message', { text }); await home(); })),
-    bookings: x => me.bookings.length > 0 && card(x || t('Your bookings'), me.bookings.map(b => h('li', null, h('span', null, b.title, h('small', null, [when(b.starts), length(b.minutes)].filter(Boolean).join(', '))), h('span', null, t(b.status))))),
+    forms: x => shelfOf(x || t('Your forms'), has('guides') ? forms : me.library),
+    messages: x => h('section.card', null, h('h2', null, x || t('Messages')), L.box()),
+    bookings: x => h('section.card', null, head(x || t('Your bookings'), bookTool('.primary')), coming.length ? h('ul.rows', null, coming.map(bookingRow)) : h('p.notetext', null, t('Nothing planned.')), late.length > 0 && [h('h3', { style: 'margin-top:26px' }, t('Earlier')), h('ul.rows', null, late.map(bookingRow))]),
     payments: x => card(x || t('Your payments'), me.payments.map(p => h('li', null, h('span', null, p.amount, h('small', null, when(p.at))), h('span', null, t(p.status)))), t('No payments yet.')),
-    files: x => card(x || t('Your files'), me.files.map(f => h('li', null, h('a', { href: fileUrl(f.id, f.token), target: '_blank', rel: 'noopener' }, f.name), h('span', null, size(f.size)))), t('No files yet.')),
+    files: x => h('section.card', null, head(x || t('Your files'), h('span', null, send, h('label.btn.primary', { for: 'sendfile' }, icon('up'), t('Send us files')))), me.files.length ? fileLibrary(me.files, from) : h('p.notetext', null, t('No files yet.'))),
     profile: x => h('section.card', null, h('h2', null, x || t('Your details')), h('p', { style: 'margin-bottom:16px' }, me.email), details),
   };
-  const draw = () => {
+  const ICONS = { dashboard: 'home', library: 'list', guides: 'play', forms: 'form', messages: 'chat', bookings: 'cal', payments: 'card', files: 'clip', profile: 'user' };
+  const bye = async () => { try { await api('POST', '/api/portal/logout'); } catch { /* already signed out */ } L.stop(); L = null; onhashchange = null; document.title = C.def.design.brand; signIn(); };
+  const draw = stay => {
     const [, what, rest] = /^(open|in)\/(.+)$/.exec(decodeURIComponent(location.hash.slice(1))) ?? [], item = what === 'open' && me.library.find(g => (g.token ?? g.slug) === rest);
-    const now = item ? shelf(item) : what === 'in' && shown.find(p => p.id === rest.split('/')[0]) || (shown.find(p => p.id === location.hash.slice(1)) ?? shown[0]), client = { name: first, company: me.company }, nav = shown.length + me.menu.length > 1 && h('nav.portalnav', { 'aria-label': t('Pages') }, shown.map(p => h('a', { href: '#' + p.id, 'aria-current': p === now ? 'page' : null }, t(p.title))), me.menu.map(p => h('a', { href: page('p', p.slug) }, p.title)));
+    const now = item ? shelf(item) : what === 'in' && shown.find(p => p.id === rest.split('/')[0]) || (shown.find(p => p.id === location.hash.slice(1)) ?? shown[0]), client = { name: first, company: me.company };
     dir = what === 'in' ? rest.slice(rest.indexOf('/') + 1) : '';
-    const out = h('button.btn', { type: 'button', onclick: async () => { try { await api('POST', '/api/portal/logout'); } catch { /* already signed out */ } onhashchange = null; signIn(); } }, t('Sign out'));
-    if (item) { scrollTo(0, 0); return render(out, nav, crumbs([[t('Library'), '#' + now.id], ...(item.folder ? item.folder.split('/') : []).map((x, i, a) => [x, `#in/${now.id}/${encodeURIComponent(a.slice(0, i + 1).join('/'))}`]), [item.title]]), itemPage(item, act)); }
-    render(out, now !== shown[0] && crumbs([[t(shown[0].title), '#' + shown[0].id], [t(now.title)]]),
+    const link = (p, name) => h('a', { href: '#' + p.id, 'aria-current': p === now ? 'page' : null }, icon(name), h('span', null, t(p.title)));
+    const nav = h('nav.side', { id: 'pages', 'aria-label': t('Pages'), onclick: e => { if (e.target.closest('a')) nav.classList.remove('open'); } }, h('p.whoami', null, h('span.initials', { 'aria-hidden': 'true' }, (me.name || me.email).slice(0, 2).toUpperCase()), h('span', null, h('strong', null, me.name || me.email), h('small', null, me.company || me.email))),
+      h('div.sidenav', null, shown.map(p => { const type = p.blocks.find(b => ICONS[b.type])?.type, a = link(p, ICONS[type] ?? 'text'); return type === 'messages' ? L.watch(a, () => { a.querySelector('.bubble')?.remove(); if (L.unread) a.append(h('b.bubble', null, L.unread)); }) : a; }), me.menu.map(p => h('a', { href: page('p', p.slug) }, icon('text'), h('span', null, p.title))), h('button', { type: 'button', onclick: bye }, icon('out'), h('span', null, t('Sign out')))));
+    const bell = tool('bell', t('Notifications'), () => { const list = news(), d = dialog(t('Notifications'), list.length ? newsList(list, () => d.close()) : h('p.notetext', null, t('You are all caught up.'))); });
+    L.watch(bell, () => { const n = news().filter(x => x.hot).length; bell.querySelector('.bubble')?.remove(); if (n) bell.append(h('b.bubble', null, n)); bell.setAttribute('aria-label', n ? `${t('Notifications')}, ${t('{n} new', { n })}` : t('Notifications')); });
+    const tools = [bell, tool('cal', t('Book a time'), () => askTime('/api/portal/book', false, () => home(true)))], top = scrollY, home0 = [t(shown[0].title), '#' + shown[0].id];
+    if (item) { scrollTo(0, 0); return render(nav, tools, crumbs([home0, now !== shown[0] && [t(now.title), '#' + now.id], ...(item.folder ? item.folder.split('/') : []).map((x, i, a) => [x, `#in/${now.id}/${encodeURIComponent(a.slice(0, i + 1).join('/'))}`]), [item.title]]), itemPage(item, act)); }
+    render(nav, tools, now !== shown[0] && crumbs([home0, [t(now.title)]]),
       now === shown[0] ? [title(hello === 'Welcome, {name}' ? t('Welcome, {name}', { name: first }) : hello.replace('{name}', first)), welcome && h('p.lead', { style: 'margin:-20px 0 30px;white-space:pre-line' }, welcome)] : title(t(now.title)),
-      nav, inLines(now.blocks, b => { if (BLOCKS[b.type]) return BLOCKS[b.type](b.label); const [el] = content([b], { client, widgets }); return el && (b.type === 'banner' ? el : h('section.card', null, el)); }));
+      inLines(now.blocks, b => { if (BLOCKS[b.type]) return BLOCKS[b.type](b.label); const [el] = content([b], { client, widgets }); return el && (b.type === 'banner' ? el : h('section.card', null, el)); }));
+    app.querySelector('.page').classList.toggle('solo', now !== shown[0] && now.blocks.length === 1); // the page's title already says it
+    if (stay === true) scrollTo(0, top);
   };
-  onhashchange = draw; draw();
+  onhashchange = () => { draw(); scrollTo(0, 0); }; draw(quietly);
 }
 
 async function start() { try {
+  document.documentElement.dataset.mode ||= modeOf(); // the waiting picture is already light or dark
   C = await api('GET', '/api/portal/config' + query);
   setLang(C.language); document.documentElement.lang = lang();
   theme(document.documentElement, C.def.design);

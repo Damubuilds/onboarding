@@ -8,8 +8,8 @@ const stop = (text, status = 400) => { throw Object.assign(new Error(text), { st
 /** look: { parts: { header, footer, widgets }, language } */
 export function tryForm(source, look) {
   const def = copy(source), questions = def.sections.flatMap(s => s.questions), { finish } = def;
-  const S = { data: {}, files: [], status: 'draft', section: null, done: [], submitted: null, messages: [] };
-  const say = text => { S.messages.push({ kind: 'client', text, at: new Date().toISOString() }); return { ok: true }; };
+  const S = { data: {}, files: [], status: 'draft', section: null, done: [], submitted: null, messages: [], shared: [] };
+  const say = (text, files = []) => { S.messages.push({ id: S.messages.length + 1, kind: 'client', text: text || files.map(f => f.name).join(', '), files, at: new Date().toISOString() }); return { ok: true }; }, sent = [];
   return async (method, url, body, file) => {
     if (url === '/api/f/try') return { ...startPage(def), ...look, canResume: false, anonymous: false };
     if (url.endsWith('/start')) return { token: 'try' };
@@ -24,7 +24,11 @@ export function tryForm(source, look) {
     if (what === 'files' && method === 'POST') { const f = { id: S.files.length + 1, name: file.name, size: file.size }; S.files.push(f); S.data[which] = [...S.data[which] ?? [], f.id]; return copy(f); }
     if (what === 'files') { S.files = S.files.filter(f => f.id !== Number(which)); for (const q of questions) if (q.type === 'file') S.data[q.name] = S.data[q.name]?.filter(x => x !== Number(which)); return {}; }
     if (what === 'submit') { const errors = problems(def, S.data); if (errors.length) stop('A few answers need another look.', 422); S.status = watchOnly(def) ? 'complete' : 'submitted'; S.submitted = new Date().toISOString(); return { ok: true }; }
-    if (what === 'message') return say(body.text);
+    if (what === 'message') return say(body.text, sent.filter(f => body.files?.includes(f.id)));
+    if (what === 'messages') return copy({ messages: S.messages });
+    if (what === 'read') return {};
+    if (what === 'attach') { const f = { id: 'sent' + sent.length, name: file.name, size: file.size }; sent.push(f); return copy(f); }
+    if (what === 'book') return say(`Booking request: ${body.title || 'Call'}, ${body.date} ${body.time}.`);
     return stop(what === 'pay' ? 'This is a preview, so nothing is charged.' : 'This part does not run in the preview.');
   };
 }
@@ -40,7 +44,7 @@ export const tryPortal = state => async (method, url, body) => {
       ...(i % 3 === 2 ? { slug: 'try' } : { token: 'try' + i, status: i % 3 ? 'submitted' : 'draft', finished: i % 3 === 1, done: i % 3 ? Array.from({ length: x.sections || 1 }, (_, n) => 's' + n) : ['s0'], updated: ago(i + 1), submitted: i % 3 ? ago(i + 1) : null }) });
     return copy({ name: 'Ada Example', email: 'ada@example.com', company: 'Example Company', phone: '', portal: { title: def.title, welcome: def.welcome, pages: portalPages(def), widgets: look.parts.widgets },
       library: (forms.length ? forms.slice(0, 12) : [{ title: 'Your first form', sections: 3 }, { kind: 'guide', title: 'Your first visual onboard', sections: 4 }]).map(item),
-      messages: [{ kind: 'agency', text: 'Welcome! Write to us here at any time.', at: ago(2) }], menu: [], bookings: [{ title: 'Kick-off call', starts: ago(-3), minutes: 30, status: 'Confirmed' }], payments: [{ amount: '$250.00', status: 'paid', at: ago(3) }], files: [{ id: 0, name: 'logo.png', size: 48000, token: 'try' }] });
+      maxUpload: 25 * 1048576, messages: [{ id: 1, kind: 'agency', text: 'Welcome! Write to us here at any time.', at: ago(2), fresh: true, files: [] }], menu: [], bookings: [{ title: 'Kick-off call', starts: ago(-3), minutes: 30, state: 'confirmed', status: 'Confirmed' }], payments: [{ amount: '$250.00', status: 'paid', at: ago(3) }], files: [{ id: 0, name: 'logo.png', size: 48000, token: 'try', who: '', form: 'Example form', created: ago(4) }, { id: 1, name: 'welcome.pdf', size: 90000, token: 'try', who: 'agency', created: ago(2) }] });
   }
   if (url.endsWith('/logout') || url.endsWith('/login')) return {};
   return stop('This is a preview. In the real portal this works for your client.');

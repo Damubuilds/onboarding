@@ -1,6 +1,6 @@
 // Builders for the reusable parts: headers, footers, widgets, client portals and custom pages.
 import { h, toast, copy, FONTS, theme } from './ui.js';
-import { LOOKS, FIELDS, PAGE_BLOCKS, PORTAL_BLOCKS, PLACING, portalPages } from './blocks.js';
+import { LOOKS, MODES, FIELDS, PAGE_BLOCKS, PORTAL_BLOCKS, PLACING, portalPages } from './blocks.js';
 import { bands } from './messages.js';
 import { WIDGETS, copyName, linesOf, stepOf, putIn, takeOut } from './rules.js';
 import { LANGUAGES } from './lang.js';
@@ -177,7 +177,7 @@ export const portals = library({ kind: 'portal', hash: 'portals', title: 'Client
     };
     paint();
     return { draw, fields: [b('title', 'Heading', { hint: '{name} becomes the client’s first name.' }), b('welcome', 'Welcome text', { rows: 3 }), b('signIn', 'Text on the sign-in page', { rows: 2 }), h('h2', null, 'Pages'), box,
-      h('h2', null, 'Design'), d('look', 'Look', { options: LOOKS }), d('brand', 'Brand name'), d('logo', 'Logo link'), d.file('logo', 'Upload a logo', 'image/*'), h('div.grid2', null, d('primary', 'Main colour', { type: 'color' }), d('background', 'Background', { type: 'color' }), d('font', 'Font', { options: Object.fromEntries(FONTS.map(x => [x, x])) }), d('language', 'Language', { options: { '': 'Same as Settings', ...LANGUAGES } }), d('header', 'Header', { options: pick(hs) }), d('footer_id', 'Footer', { options: pick(fs) }))],
+      h('h2', null, 'Design'), d('look', 'Look', { options: LOOKS }), d('brand', 'Brand name'), d('logo', 'Logo link'), d.file('logo', 'Upload a logo', 'image/*'), h('div.grid2', null, d('primary', 'Main colour', { type: 'color' }), d('background', 'Background', { type: 'color' }), d('mode', 'Light and dark', { options: MODES }), d('font', 'Font', { options: Object.fromEntries(FONTS.map(x => [x, x])) }), d('language', 'Language', { options: { '': 'Same as Settings', ...LANGUAGES } }), d('header', 'Header', { options: pick(hs) }), d('footer_id', 'Footer', { options: pick(fs) }))],
       side: () => item.id && [btn('Copy link', () => copy(publicUrl('/portal/' + slug(item.name)))), h('a.btn', { href: page('portal', slug(item.name)), target: '_blank' }, 'Open')] };
   } });
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

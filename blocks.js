@@ -23,7 +23,7 @@ export const FIELDS = {
 const { group, ...CONTENT } = BLOCKS; // eslint-disable-line no-unused-vars
 export { CONTENT };
 /** Parts of a portal that show the signed-in client their own things. */
-export const PLACES = { library: 'Library: forms, surveys and visual onboards', forms: 'Library, forms and surveys only', guides: 'Library, visual onboards only', messages: 'Messages with you', bookings: 'Their bookings', payments: 'Their payments', files: 'Their files', profile: 'Their details and password' };
+export const PLACES = { dashboard: 'Dashboard: what to do next, numbers and news', library: 'Library: visual onboard cards and the list of forms', guides: 'Visual onboards, as cards', forms: 'Forms and surveys, as a list', messages: 'Messages with you', bookings: 'Their bookings, with a way to ask for one', payments: 'Their payments', files: 'Their files, with upload', profile: 'Their details and password' };
 export const PORTAL_BLOCKS = { ...PLACES, ...CONTENT, form: 'Link to a form' };
 export const PAGE_BLOCKS = { ...CONTENT, form: 'Form', contact: 'Message form' };
 
@@ -37,8 +37,9 @@ export function pageParts(html) {
   return out;
 }
 
-export const LOOKS = { '': 'Simple, light', course: 'Visual onboard: dark, with a player and lesson list' };
-const START_PAGES = [['home', 'Library', ['library', 'bookings', 'files']], ['messages', 'Messages', ['messages']], ['payments', 'Payments', ['payments']], ['details', 'My details', ['profile']]];
+export const LOOKS = { '': 'Simple, light', course: 'Visual onboard: a player and a lesson list' };
+export const MODES = { '': 'Match the visitor’s device', light: 'Always light', dark: 'Always dark' };
+const START_PAGES = [['home', 'Dashboard', ['dashboard']], ['guides', 'Visual onboards', ['guides']], ['forms', 'Forms', ['forms']], ['messages', 'Messages', ['messages']], ['bookings', 'Bookings', ['bookings']], ['files', 'Files', ['files']], ['payments', 'Payments', ['payments']], ['details', 'My details', ['profile']]];
 /** The pages of a portal. Portals saved before there were pages become one page with what they showed. */
 export const portalPages = def => def.pages?.length ? def.pages
   : def.show ? [{ id: 'home', title: 'Home', blocks: [...def.show, 'messages'].map(type => ({ type })).concat((def.widgets ?? []).map(widget => ({ type: 'widget', widget }))) }]

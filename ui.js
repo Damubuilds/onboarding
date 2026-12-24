@@ -97,6 +97,37 @@ export function when(iso) {
   return ORDER[dates.style] ? `${d.toLocaleDateString(ORDER[dates.style], { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })}, ${d.toLocaleTimeString(undefined, { timeZone, timeStyle: 'short' })}` : d.toLocaleString(undefined, { timeZone, dateStyle: 'medium', timeStyle: 'short' });
 }
 
+/** Icons are drawn in course.css, in the colour of the text around them. */
+export const icon = name => h(`i.ic.i-${name}`, { 'aria-hidden': 'true' });
+
+/** A button of the top bar: an icon, with its words beside it where there is room. to: an address or a function. */
+export const tool = (name, label, to, more = '') => h((typeof to === 'string' ? 'a.btn.tool' : 'button.btn.tool') + more, { ...(typeof to === 'string' ? { href: to } : { type: 'button', onclick: to }), title: label, 'aria-label': label }, icon(name), h('span', null, label));
+
+const KINDS = { Images: /\.(png|jpe?g|gif|webp|svg|avif|heic|bmp|tiff?)$/i, Documents: /\.(pdf|docx?|xlsx?|pptx?|csv|txt|md|rtf|odt|ods|odp|pages|numbers|key)$/i, Videos: /\.(mp4|mov|webm|m4v|avi|mkv)$/i, Audio: /\.(mp3|wav|m4a|ogg|aac|flac)$/i };
+export const FILE_KINDS = [...Object.keys(KINDS), 'Other files'];
+export const kindOf = name => FILE_KINDS.find(k => KINDS[k]?.test(name)) ?? 'Other files';
+/** One client's files by type. note(f): where it came from. tools(f): buttons beside it. */
+export function fileLibrary(files, note, tools = () => null, kind = '') {
+  const box = h('div.filelib'), n = k => files.filter(f => kindOf(f.name) === k).length;
+  const draw = () => box.replaceChildren(h('div.chips', null, ['', ...FILE_KINDS.filter(n)].map(k => h('button.chip', { type: 'button', 'aria-pressed': String(k === kind), onclick: () => { kind = k; draw(); } }, t(k || 'All'), h('small', null, k ? n(k) : files.length)))),
+    h('ul.filerows', null, files.filter(f => !kind || kindOf(f.name) === kind).map(f => h('li', null, h('span.filepic', { 'aria-hidden': 'true' }, kindOf(f.name) === 'Images' ? h('img', { src: fileUrl(f.id, f.token), alt: '', loading: 'lazy' }) : f.name.split('.').pop().slice(0, 4).toUpperCase()),
+      h('span', null, h('a', { href: fileUrl(f.id, f.token), target: '_blank', rel: 'noopener' }, f.name), h('small', null, [note(f), size(f.size), when(f.created)].filter(Boolean).join(' · '))), tools(f)))));
+  if (files.length) draw(); return box;
+}
+
+/** Light or dark: what the design insists on, else what this visitor chose, else what their device uses. */
+const night = matchMedia('(prefers-color-scheme: dark)'), SIDES = ['light', 'dark'];
+export const modeOf = design => [design?.mode, kept('mode')].find(m => SIDES.includes(m)) ?? (night.matches ? 'dark' : 'light');
+let worn; // the design this page wears, to dress it again when light and dark change
+const redress = () => { if (worn) theme(document.documentElement, worn); };
+night.addEventListener('change', redress);
+/** Switches between light and dark. Not there when the design allows only one. */
+export function modeButton(design) {
+  if (SIDES.includes(design.mode)) return null;
+  const label = () => { const dark = modeOf(design) === 'dark'; b.replaceChildren(icon(dark ? 'sun' : 'moon')); b.setAttribute('aria-label', t(dark ? 'Use light colours' : 'Use dark colours')); b.title = b.getAttribute('aria-label'); };
+  const b = h('button.btn.icon', { type: 'button', onclick: () => { const to = modeOf(design) === 'dark' ? 'light' : 'dark'; keep('mode', to !== (night.matches ? 'dark' : 'light') && to); redress(); label(); } });
+  label(); return b;
+}
 export const FONTS = ['Inter', 'Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Poppins', 'Raleway', 'Work Sans', 'Source Serif 4', 'Rajdhani'];
 /** White or near-black, whichever reads best on this colour. */
 export const textOn = hex => 1.05 / (light(hex) + 0.05) >= 4.5 ? '#fff' : '#161616';
@@ -105,25 +136,25 @@ function light(hex) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 /** A brand colour, darker or lighter only as far as small text in it needs to read well on this page. */
-export function readable(hex, page) {
+export function readable(hex, page, ratio = 5) {
   const end = textOn(page) === '#fff' ? 255 : 0, mix = p => '#' + [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - p) + end * p).toString(16).padStart(2, '0')).join('');
-  const fits = c => { const [a, b] = [light(c), light(page)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05) >= 5; };
+  const fits = c => { const [a, b] = [light(c), light(page)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05) >= ratio; };
   let p = 0; while (p < 1 && !fits(mix(p))) p = Math.min(1, p + 0.05);
   return mix(p);
 }
 /** Added by script, so a slow font server never holds the page up. */
 export const useFont = name => document.querySelector(`link[data-font="${name}"]`) || document.head.append(h('link', { rel: 'stylesheet', 'data-font': name, href: `https://fonts.googleapis.com/css2?family=${name.replaceAll(' ', '+')}:wght@${name === 'Space Mono' ? '700' : '400;500;600;700'}&display=swap` }));
 export function theme(el, design) {
-  const course = design.look === 'course'; el.dataset.look = course ? 'course' : '';
+  const root = el === document.documentElement, dark = (root ? modeOf(design) : design.mode) === 'dark'; if (root) worn = design; // a builder's canvas stays light like the admin around it
+  const course = design.look === 'course'; el.dataset.look = course ? 'course' : ''; el.dataset.mode = dark ? 'dark' : 'light';
   const hex = /^#[0-9a-f]{6}$/i.test(design.primary) ? design.primary : '#dc2626';
   el.style.setProperty('--primary', hex);
   el.style.setProperty('--on-primary', textOn(hex));
-  // Light text needs a dark page, so the course look keeps its own background unless a dark one was chosen
-  if (course && (!/^#[0-9a-f]{6}$/i.test(design.background) || textOn(design.background) !== '#fff')) el.style.setProperty('--page', '#0a0c0b');
-  else if (/^#[0-9a-f]{6}$/i.test(design.background)) el.style.setProperty('--page', design.background);
-  const own = /^#[0-9a-f]{6}$/i.test(design.background) && design.background;
-  el.style.setProperty('--primary-text', readable(hex, course ? own && textOn(own) === '#fff' ? own : '#0a0c0b' : own || '#f4f4f2'));
-  const image = safeUrl(design.backgroundImage), plain = !course && (!own || own.toLowerCase() === '#f4f4f2'); // nobody chose a background, so the soft one stays
+  // A dark background only suits dark colours and a light one only light, so the other side gets its own
+  const own = /^#[0-9a-f]{6}$/i.test(design.background) && (textOn(design.background) === '#fff') === dark && design.background.toLowerCase(), back = own || (dark ? '#0a0c0b' : course ? '#f3f6f4' : '#f4f4f2');
+  el.style.setProperty('--page', back);
+  el.style.setProperty('--primary-text', readable(hex, back, dark ? 6 : 5)); // in the dark it also stands on tinted, lighter patches
+  const image = safeUrl(design.backgroundImage), plain = !dark && !course && back === '#f4f4f2'; // nobody chose a background, so the soft one stays
   el.style.setProperty('--pageimage', image ? `url("${image.replace(/["\\]/g, encodeURIComponent)}")` : plain ? 'linear-gradient(135deg, #f5f7fa, #c3cfe2)' : 'none');
   const font = FONTS.includes(design.font) && !(course && design.font === 'Inter') ? design.font : course ? 'Rajdhani' : 'Inter';
   el.style.setProperty('--font', `'${font}', system-ui, sans-serif`);

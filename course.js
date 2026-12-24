@@ -1,5 +1,5 @@
 // The course look: a player on top, lessons by module beside it, tabs below. Used by guides and by any form with this look.
-import { h, rich, safeUrl, crumbs, when } from './ui.js';
+import { h, rich, safeUrl, crumbs, when, icon } from './ui.js';
 import { t } from './lang.js';
 import { TYPES, STATUS } from './rules.js';
 
@@ -16,7 +16,6 @@ export function modules(lessons) {
   lessons.forEach((s, i) => { if (!out.length || out.at(-1).name !== (s.module || '')) out.push({ name: s.module || '', items: [] }); out.at(-1).items.push({ ...s, i }); });
   return out;
 }
-const icon = name => h(`i.ic.i-${name}`, { 'aria-hidden': 'true' });
 const css = url => url ? `background-image:url("${url.replace(/["\\]/g, encodeURIComponent)}")` : null;
 const thumb = (url, badge) => h('span.thumbnail', { style: css(safeUrl(url)) }, badge && h('b', null, badge));
 
@@ -72,12 +71,12 @@ function hostCard(c, ask) {
   return h('div.host', null, photo ? h('img', { src: photo, alt: '' }) : h('span.initials', { 'aria-hidden': 'true' }, c.host.split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase()),
     h('div', null, h('h3', null, c.host), c.role && h('p.muted', null, c.role), c.bio && h('p.about', null, rich(c.bio)), h('div.go', null, book && h('a.btn', { href: book, target: '_blank', rel: 'noopener' }, t('Book a call')), ask && h('button.btn.primary', { type: 'button', onclick: ask }, t('Ask a question')))));
 }
-const fileList = files => h('ul.rows', null, files.map(x => h('li', null, h('span', null, x.label || t('File'), x.size && h('small', null, x.size)), h('a.btn', { href: safeUrl(x.url), target: '_blank', rel: 'noopener' }, t('Open')))));
+const fileList = files => h('ul.rows', null, files.map(x => h('li', null, h('span', null, x.label || t('File'), x.size && h('small', null, x.size)), h('a.btn', { href: x.href ?? safeUrl(x.url), target: '_blank', rel: 'noopener' }, t('Open')))));
 
 let chosen = 'overview'; // the tab stays put while you move from lesson to lesson
 /** Tabs under the player. ask: the conversation, when there is one. lesson: { note, transcript } of the lesson that is open. Returns the box, with pick(id) to open a tab. */
 export function tabs(d, list, ask, lesson = {}) {
-  const c = d.course, files = (c.files ?? []).filter(x => safeUrl(x.url)), body = h('div.tabbody', { role: 'tabpanel' }), bar = h('div.ctabs', { role: 'tablist' });
+  const c = d.course, files = (c.files ?? []).filter(x => x.href ?? safeUrl(x.url)), body = h('div.tabbody', { role: 'tabpanel' }), bar = h('div.ctabs', { role: 'tablist' });
   const all = [['overview', 'Overview', () => overview(d), 'info'], ['lessons', noun(d.lessons), () => lessonList(d.lessons, list), 'list'], lesson.note && ['notes', 'Notes', lesson.note, 'note'], lesson.transcript?.trim() && ['transcript', 'Transcript', () => h('p.about', null, rich(lesson.transcript)), 'text'],
     c.host && ['host', 'Host', () => hostCard(c, ask && (() => pick('ask'))), 'user'], files.length > 0 && ['files', 'Resources', () => fileList(files), 'clip'], ask && ['ask', 'Ask a question', ask, 'chat']].filter(Boolean);
   const pick = id => { const x = all.find(y => y[0] === id) ?? all[0]; chosen = x[0]; bar.replaceChildren(...all.map(([k, label, , name]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === x[0]), onclick: () => pick(k) }, icon(name), t(label)))); body.replaceChildren(x[2]()); };
@@ -90,9 +89,19 @@ const started = g => g.token && g.status !== 'invited', going = g => started(g) 
 const actText = g => t(g.finished ? g.questions ? 'See my answers' : 'Watch again' : started(g) ? 'Continue' : 'Start');
 const facts = g => [g.course.host, countText(g.sections), g.questions > 0 && t(g.questions === 1 ? '1 question' : '{n} questions', { n: g.questions }), length(g.minutes)].filter(Boolean).join(' · ');
 const state = g => g.finished ? `${t(STATUS[g.status])}, ${when(g.submitted ?? g.updated)}` : started(g) ? t('Last opened {when}', { when: when(g.updated) }) : '';
+const guideCard = (g, act) => h('article.guide', null, h('a.cover', { href: act.link(g), tabindex: -1, 'aria-hidden': 'true', style: css(safeUrl(g.cover)) }, h('span.badge', null, t(TYPES[g.kind])), g.finished && h('span.badge.ok', null, t('Finished'))), h('div.gbody', null, h('h3', null, h('a', { href: act.link(g) }, g.title)), g.description && h('p.muted', null, g.description),
+  h('p.gmeta', null, [labelOf(g.course), facts(g)].filter(Boolean).join(' · ')), started(g) && strip(g.done.length, g.sections.length, g.sections), state(g) && h('p.gmeta', null, state(g)), h('div.row', null, h('button.btn.primary', { type: 'button', onclick: () => act.start(g) }, actText(g)), h('a.btn', { href: act.link(g), 'aria-label': `${t('Details')}: ${g.title}` }, t('Details')))));
+const stateOf = g => started(g) ? g.status : 'new';
+/** Visual onboards as cards, forms and surveys as a list. */
+export const guideCards = (items, act) => h('div.guides', null, items.map(g => guideCard(g, act)));
+export const formTable = (items, act) => h('table.flist', null, h('thead', null, h('tr', null, ['Name', 'Status', 'Progress', 'Last activity'].map(x => h('th', { scope: 'col' }, t(x))), h('th', null, h('span.vh', null, t('Open'))))), h('tbody', null, items.map(g => { const pct = g.finished ? 100 : Math.round((g.done?.length ?? 0) / (g.sections.length || 1) * 100); return h('tr', null,
+  h('td', null, h('a', { href: act.link(g) }, g.title), h('small', null, [t(TYPES[g.kind]), g.course.topic, g.questions > 0 && t(g.questions === 1 ? '1 question' : '{n} questions', { n: g.questions }), length(g.minutes)].filter(Boolean).join(' · '))),
+  h('td', null, h(`span.st.${stateOf(g)}`, null, t(stateOf(g) === 'new' ? 'Not started' : g.status === 'draft' ? 'In progress' : STATUS[g.status]))),
+  h('td.prog', null, h('i.meter', { 'aria-hidden': 'true' }, h('i', { style: `width:${pct}%` })), h('small', null, pct + '%')), h('td.last', null, h('small', null, started(g) ? when(g.submitted ?? g.updated) : t('Not opened yet'))),
+  h('td', null, h(g.finished ? 'button.btn' : 'button.btn.primary', { type: 'button', 'aria-label': `${actText(g)}: ${g.title}`, onclick: () => act.start(g) }, actText(g)))); })));
 /** Every form, survey and visual onboard a client may open: folders inside folders, search, filters, progress. act: { start(item), link(item) } */
 export function catalogue(items, act, at = '') {
-  const q = h('input', { type: 'search', placeholder: t('Search'), 'aria-label': t('Search') }), chips = h('div.chips'), dirs = h('div.dirs'), grid = h('div.guides', { 'aria-live': 'polite' });
+  const q = h('input', { type: 'search', placeholder: t('Search'), 'aria-label': t('Search') }), chips = h('div.chips'), dirs = h('div.dirs'), grid = h('div.found', { 'aria-live': 'polite' });
   const filters = { all: ['All', () => true], todo: ['Not started', g => !started(g)], going: ['In progress', going], done: ['Finished', g => g.finished] }; let on = 'all';
   const pick = (label, all, list) => h('select', { 'aria-label': t(label), onchange: () => draw() }, h('option', { value: '' }, t(all)), list.map(([v, text]) => h('option', { value: v }, text)));
   const kinds = Object.keys(TYPES).filter(k => items.some(g => g.kind === k)), topics = [...new Set(items.map(g => g.course.topic).filter(Boolean))].sort(), kind = pick('Type', 'All types', kinds.map(k => [k, t(TYPES[k])])), topic = pick('Topic', 'All topics', topics.map(x => [x, x]));
@@ -103,9 +112,8 @@ export function catalogue(items, act, at = '') {
       !found && inside.length > 0 && h('div.dirgrid', null, inside.map(x => { const list = items.filter(g => within(g, x)), ok = list.filter(g => g.finished).length; return h('button.dir', { type: 'button', onclick: () => go(x) }, h('strong', null, x.split('/').at(-1)), h('small', null, [t(list.length === 1 ? '1 item' : '{n} items', { n: list.length }), ok > 0 && t('{n} finished', { n: ok })].filter(Boolean).join(' · '))); }))].filter(Boolean));
     chips.replaceChildren(...Object.entries(filters).filter(([k, [, test]]) => k === on || items.some(test)).map(([k, [label]]) => h('button.chip', { type: 'button', 'aria-pressed': String(k === on), onclick: () => { on = k; draw(); } }, t(label))));
     const rows = items.filter(filters[on][1]).filter(g => (!kind.value || g.kind === kind.value) && (!topic.value || g.course.topic === topic.value)).filter(g => found ? within(g, at) : (g.folder ?? '') === at).filter(g => `${g.title} ${g.course.topic ?? ''} ${g.description} ${g.course.host ?? ''}`.toLowerCase().includes(q.value.trim().toLowerCase()));
-    grid.replaceChildren(...rows.length ? rows.map(g => h('article.guide', null, h('a.cover', { href: act.link(g), tabindex: -1, 'aria-hidden': 'true', style: css(safeUrl(g.cover)) }, h('span.badge', null, t(TYPES[g.kind])), g.finished && h('span.badge.ok', null, t('Finished'))), h('div.gbody', null, h('h3', null, h('a', { href: act.link(g) }, g.title)), g.description && h('p.muted', null, g.description),
-      h('p.gmeta', null, [labelOf(g.course), facts(g)].filter(Boolean).join(' · ')), started(g) && strip(g.done.length, g.sections.length, g.sections), state(g) && h('p.gmeta', null, state(g)), h('div.row', null, h('button.btn.primary', { type: 'button', onclick: () => act.start(g) }, actText(g)), h('a.btn', { href: act.link(g), 'aria-label': `${t('Details')}: ${g.title}` }, t('Details')))))) : inside.length && !found ? [] : [h('p.notetext', null, t('Nothing matches.'))]);
-  };
+    const cards = rows.filter(g => g.kind === 'guide'), forms = rows.filter(g => g.kind !== 'guide');
+    grid.replaceChildren(...[cards.length > 0 && guideCards(cards, act), forms.length > 0 && formTable(forms, act), !rows.length && (!inside.length || found) && h('p.notetext', null, t('Nothing matches.'))].filter(Boolean)); };
   q.addEventListener('input', draw); draw();
   const bar = [items.length > 3 && q, kinds.length > 1 && kind, topics.length > 1 && topic].filter(Boolean);
   return h('div.catalogue', null, bar.length > 0 && h('div.catbar', null, bar), items.length > 1 && chips, dirs, grid);
