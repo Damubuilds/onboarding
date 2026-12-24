@@ -1,4 +1,4 @@
-import { h, api as call, toast, dialog, confirmBox, copy, size, when, dates, safeUrl, fileUrl, signedIn, crumbs, useFont, FILE_KINDS, kindOf, fileLibrary } from './ui.js';
+import { h, api as call, toast, dialog, confirmBox, copy, size, when, dates, safeUrl, fileUrl, signedIn, crumbs, useFont, FILE_KINDS, kindOf, fileLibrary, nudge, alertsOn, alertsButton } from './ui.js';
 import { API, ROOT, page } from './site.js';
 
 if (top !== self) throw new Error('The admin only opens as its own page.'); // nobody can frame it and trick a click
@@ -205,9 +205,18 @@ export async function recoveryCode(current) {
 }
 const help = () => dialog('Help', h('div.stack', null, [['Send a form to a client', 'Press Create, then Invite a client. Choose only the sections they need, and send the private link.'], ['Change a form', 'Open it in the Form Builder. Edits save on their own but clients see them only after you press Publish.'], ['Put things side by side', 'In any builder press Same line to stand something beside the one above, up to three on a line, then Left and Right to swap them. Or drag it to the left or right edge of another one. On phones they go under each other.'], ['Make a visual onboard', 'Open Visual Onboard, press New visual onboard, then Add videos or pictures. Overview shows every module and lesson as cards you can drag, rename and add to. Preview runs it exactly as a client sees it. Publish, and press Send to a client. You see which lessons each client finished.'], ['Upload questions from Excel', 'Under My Forms or Visual Onboard press From a spreadsheet, download the example, change it and upload it. To change an existing form in Excel, open it, press Export, edit the file, then press Upload a sheet.'], ['Check what clients learned', 'Open a lesson, add a choice question under the video and set its right answer. For videos you upload you can also ask that they are watched to the end.'], ['Ask for corrections', 'Open the submission, set the status to Changes requested and write what is missing. The form reopens for the client.'], ['Invite many clients at once', 'Under CRM / Contacts import a CSV or Excel file, tick the people and press Invite them. Each gets a private link.'], ['Bring back something you deleted', 'General Settings, Backup: choose a day and press Bring back what is gone. Nothing you have now is changed.'], ['Get paid', 'Add your Stripe, PayPal, Zelle or bank details under Payments, then set an amount on the form under Finish.'], ['Send email', 'Set up Email Settings (SMTP) or Google Scripts. Without one of them you copy links and send them yourself.'], ['Talk to clients', 'Everything clients write lands in the Inbox. Press Forwarding there to get it by email too.'], ['Add video, banners or web pages', 'In the Form Builder use Content on the left, or Add content page. Portals and Custom Pages have the same blocks.']].map(([t, d]) => h('div', null, h('strong', null, t), h('p', null, d))), h('p.muted', null, 'In the builder: Ctrl+Z undoes, Ctrl+Shift+Z redoes, Ctrl+D duplicates the selected question, Alt with an arrow key moves it, also left and right.')));
 
+let heard = null; // the newest thing you were told about, so nothing is announced twice
+/** Keeps the counts right while the page is open and says what just came in. */
+async function ring() {
+  const { unread, inbox: waiting, events } = await api('GET', 'bell'), count = (el, n) => { el?.querySelector('b')?.remove(); if (n) el?.append(h('b', { 'aria-label': `${n} new` }, n > 99 ? '99+' : n)); };
+  count(document.querySelector('.bar .bell'), unread); count(document.querySelector('.rail a[href="#/inbox"]'), waiting); document.title = (waiting ? `(${waiting}) ` : '') + document.title.replace(/^\(\d+\) /, '');
+  const [last] = events; if (last && heard !== null && last.id > heard) { const text = last.text.slice(0, 160), to = last.kind === 'client' ? '#/inbox/' + last.contact_id : last.response_id ? '#/submission/' + last.response_id : '#/contact/' + last.contact_id; toast(`${who(last)}: ${text}`); nudge(who(last), text, () => { location.hash = to; }); }
+  heard = last?.id ?? 0;
+}
+setInterval(() => { if (document.querySelector('.bar .bell') && (!document.hidden || alertsOn())) ring().catch(() => {}); }, 30000); // not on the sign-in page
 async function bell(button) {
   const { events } = await api('GET', 'bell');
-  const d = dialog('Notifications', feed(events, true));
+  const d = dialog('Notifications', feed(events, true), [alertsButton()].filter(Boolean));
   d.addEventListener('click', e => e.target.closest('a') && d.close());
   await api('POST', 'bell'); button.querySelector('b')?.remove();
 }
@@ -224,7 +233,6 @@ function searchBox() {
 export function show(head, actions, ...body) {
   const { title, trail = [], name = title, list } = head.title ? head : { title: head }, [page, id] = location.hash.slice(2).split('/'), here = list ?? PARENT[page] ?? page, groups = NAV.map(([name, items]) => [name, items.filter(x => !x[3] || isAdmin())]).filter(x => x[1].length), entry = groups.flatMap(g => g[1].map(x => [g[0], ...x])).find(x => x[1] === here);
   const me = settings.me, bellBtn = h('button.btn.quiet.bell', { type: 'button', onclick: act(e => bell(bellBtn)) }, icon('bell'), h('span', null, 'Notifications'));
-  api('GET', 'bell').then(({ unread, inbox: waiting }) => { const badge = n => h('b', { 'aria-label': `${n} new` }, n > 99 ? '99+' : n); if (unread) bellBtn.append(badge(unread)); if (waiting) frame.querySelector('.rail a[href="#/inbox"]')?.append(badge(waiting)); }).catch(() => {});
   document.title = `${title} | ${settings.agency || 'Onboarding'}`; path = [['Home', '#/'], entry && [entry[0]], entry && id && [entry[2], '#/' + here], ...trail, [name]].filter(Boolean);
   // On a phone .small means the menu is open, so start closed there and close it after a tap
   const phone = matchMedia('(max-width: 820px)').matches, frame = h(remembered('rail') === 'small' && !phone ? 'div.frame.small' : 'div.frame', { onclick: e => { if (matchMedia('(max-width: 820px)').matches && e.target.closest('.rail a')) frame.classList.remove('small'); } },
@@ -234,7 +242,7 @@ export function show(head, actions, ...body) {
       h('details.user', null, h('summary', { 'aria-label': 'Your account' }, h('span.avatar', null, (me.name || me.email).slice(0, 2).toUpperCase())), h('div', null, h('p', null, h('strong', null, me.name || me.email), h('small', null, me.role === 'admin' ? 'Admin' : 'Team member')), h('a', { href: '#/profile' }, 'My profile'), isAdmin() && h('a', { href: '#/settings' }, 'Settings'), h('button', { type: 'button', onclick: act(async () => { await call('POST', '/api/logout'); signIn(); }) }, 'Sign out')))),
     h('nav.rail', { 'aria-label': 'Admin' }, groups.map(([name, items]) => [h('h2', null, name), items.map(([id, label, i]) => h('a', { href: '#/' + id, title: label, 'aria-current': id === here ? 'page' : null }, icon(i), h('span', null, label)))])),
     h('main.main', null, here !== '' && crumbs(path), h('div.head', null, h('h1', { tabindex: -1 }, title), h('div.row', null, actions)), body));
-  app.replaceChildren(frame);
+  app.replaceChildren(frame); ring().catch(() => {});
   app.querySelector('h1').focus({ preventScroll: true });
 }
 
@@ -566,7 +574,7 @@ async function files() {
 }
 
 // ── Bookings ──────────────────────────────────────────────────
-const BOOKED = { requested: 'Requested', confirmed: 'Confirmed', declined: 'Declined', done: 'Done' }, BOOKTAG = { requested: 'submitted', confirmed: 'live', declined: 'changes', done: '' };
+const BOOKED = { requested: 'Requested', confirmed: 'Confirmed', declined: 'Declined', cancelled: 'Cancelled', done: 'Done' }, BOOKTAG = { requested: 'submitted', confirmed: 'live', declined: 'changes', cancelled: 'changes', done: '' };
 /** Booking times are your own wall-clock time, so they are shown as written, never shifted by time zone. */
 const bookingWhen = s => new Date(s + 'Z').toLocaleString(undefined, { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 /** The same moment on the client's clock, when it differs from yours. */

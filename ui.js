@@ -77,6 +77,14 @@ export function dialog(title, body, actions = []) {
   return d;
 }
 
+/** A notice from the browser itself, for when this tab is in the background. It needs their yes, and an open tab. */
+export const alertsOn = () => !trying && globalThis.Notification?.permission === 'granted';
+export function nudge(title, text, go) {
+  if (!alertsOn() || !document.hidden) return;
+  try { const n = new Notification(title, { body: text }); n.onclick = () => { focus(); go?.(); n.close(); }; } catch { /* Android only allows these from an installed app */ }
+}
+export const alertsButton = () => !trying && globalThis.Notification?.permission === 'default' && h('button.btn.alerts', { type: 'button', onclick: async e => { const b = e.currentTarget; if (await Notification.requestPermission() === 'granted') toast(t('Alerts are on while this page stays open.')); b.remove(); } }, icon('bell'), t('Alert me on this device'));
+
 export const confirmBox = (title, text, label) => new Promise(done => {
   const d = dialog(title, h('p', null, text), [h('button.btn.danger', { type: 'button', onclick: () => { done(true); d.close(); } }, label)]);
   d.addEventListener('close', () => done(false));

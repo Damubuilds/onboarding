@@ -1,5 +1,5 @@
 // The client's own area: sign in, forms, payments, files and details.
-import { h, api, toast, theme, size, when, fileUrl, trying, crumbs, inLines, icon, tool, modeOf, modeButton, dialog, fileLibrary } from './ui.js';
+import { h, api, toast, theme, size, when, fileUrl, trying, crumbs, inLines, icon, tool, modeOf, modeButton, dialog, fileLibrary, confirmBox, alertsButton } from './ui.js';
 import { live, askTime, content } from './messages.js';
 import { headerBar, footerBar, brand } from './parts.js';
 import { t, setLang, lang } from './lang.js';
@@ -11,7 +11,7 @@ let C; // how this portal looks
 let L; // the conversation, kept up to date
 const slug = key(), query = slug ? '?portal=' + encodeURIComponent(slug) : '';
 
-const field = (label, name, type = 'text', auto, value, extra) => h('div.q', null, h('label', { for: name }, label), extra?.help && h('p.help', null, extra.help), h('input', { id: name, name, type, autocomplete: auto, value, required: extra?.required, minlength: extra?.min }));
+const field = (label, name, type = 'text', auto, value, extra) => h('div.q', null, h('label', { for: name }, label), extra?.help && h('p.help', null, extra.help), h('input', { id: name, name, type, autocomplete: auto, value, required: extra?.required, minlength: extra?.min }), extra?.show && h('label.showpw', null, h('input', { type: 'checkbox', onchange: e => { document.getElementById(name).type = e.target.checked ? 'text' : 'password'; } }), t('Show password')));
 const title = text => h('header', null, h('h1', { tabindex: -1 }, text));
 /** nav: the menu beside the page, once they are signed in. */
 function render(nav, actions, ...body) {
@@ -31,11 +31,11 @@ function form(heading, fields, label, send, ...more) {
 }
 const quiet = (label, fn) => h('button.clear', { type: 'button', onclick: fn }, label);
 
-const signIn = sent => form(t('Sign in'), [sent && h('p.notetext', { role: 'status' }, sent), field(t('Email'), 'email', 'email', 'username', '', { required: true }), field(t('Password'), 'password', 'password', 'current-password', '', { required: true })], t('Sign in'),
-  async v => { await api('POST', '/api/portal/login', v); await home(); }, C.canEmail && quiet(t('Forgot your password?'), () => ask(false)), C.canEmail && C.register && quiet(t('Create an account'), () => ask(true)));
+const signIn = sent => form(t('Sign in'), [sent && h('p.notetext', { role: 'status' }, sent), field(t('Email'), 'email', 'email', 'username', '', { required: true }), field(t('Password'), 'password', 'password', 'current-password', '', { required: true, show: true })], t('Sign in'),
+  async v => { try { await api('POST', '/api/portal/login', v); } catch (e) { throw e.status === 401 && C.canEmail ? new Error(`${e.message} ${t('No password yet, or not sure? Press "Forgot your password?" and we email you a link.')}`) : e; } await home(); }, C.canEmail && quiet(t('Forgot your password?'), () => ask(false)), C.canEmail && C.register && quiet(t('Create an account'), () => ask(true)));
 const ask = isNew => form(t(isNew ? 'Create an account' : 'Forgot your password?'), [isNew && field(t('Name'), 'name', 'text', 'name', '', { required: true }), field(t('Email'), 'email', 'email', 'email', '', { required: true }), isNew && field(t('Company'), 'company', 'text', 'organization')], t('Email me a link'),
   async v => { await api('POST', '/api/portal/link', v); signIn(t('Check your email. If the address is right, a link is on its way.')); }, quiet(t('Back to sign in'), () => signIn()));
-const choose = token => form(t('Choose a password'), [field(t('New password'), 'password', 'password', 'new-password', '', { required: true, min: 10, help: t('At least 10 characters') })], t('Save password'),
+const choose = token => form(t('Choose a password'), [field(t('New password'), 'password', 'password', 'new-password', '', { required: true, min: 10, help: t('At least 10 characters'), show: true })], t('Save password'),
   async v => { await api('POST', '/api/portal/password', { token, ...v }); history.replaceState(null, '', location.pathname + location.search); await home(); }, quiet(t('Back to sign in'), () => signIn()));
 
 async function home(quietly) {
@@ -63,13 +63,18 @@ async function home(quietly) {
   const more = type => pageOf(type) && h('a.more', { href: pageOf(type) }, t('See all')), head = (text, extra) => h('div.sechead', null, h('h2', null, text), extra);
   const coming = me.bookings.filter(b => ['requested', 'confirmed'].includes(b.state) && new Date(b.starts) > new Date()).sort((a, b) => a.starts.localeCompare(b.starts)), late = me.bookings.filter(b => !coming.includes(b));
   const bookTool = extra => h('button.btn' + (extra ?? ''), { type: 'button', onclick: () => askTime('/api/portal/book', false, () => home(true)) }, icon('cal'), t('Book a time'));
-  const bookingRow = b => h('li', null, h('span.day', { 'aria-hidden': 'true' }, h('b', null, new Date(b.starts).getDate()), new Date(b.starts).toLocaleDateString(lang(), { month: 'short' })), h('span', null, b.title, h('small', null, [when(b.starts), length(b.minutes)].filter(Boolean).join(', '))), h(`span.st.${b.state}`, null, t(b.status)));
+  const change = b => { const url = '/api/portal/bookings/' + b.id; return h('span.changes2', null, h('button.btn', { type: 'button', 'aria-label': `${t('Move')}: ${b.title}`, onclick: () => askTime(url, false, () => home(true), b) }, t('Move')),
+    h('button.btn', { type: 'button', 'aria-label': `${t('Cancel booking')}: ${b.title}`, onclick: async () => { if (await confirmBox(t('Cancel this booking?'), `${b.title}, ${when(b.starts)}. ${t('We will be told. You can ask for another time whenever you like.')}`, t('Cancel booking'))) try { await api('PUT', url, { cancel: true }); toast(t('Booking cancelled')); await home(true); } catch (e) { toast(e.message, true); } } }, t('Cancel booking'))); };
+  const bookingRow = (b, buttons) => h('li', null, h('span.day', { 'aria-hidden': 'true' }, h('b', null, new Date(b.starts).getDate()), new Date(b.starts).toLocaleDateString(lang(), { month: 'short' })), h('span', null, b.title, h('small', null, [when(b.starts), length(b.minutes)].filter(Boolean).join(', '))), h(`span.st.${b.state}`, null, t(b.status)), buttons === true && change(b));
   const from = f => [f.who === 'agency' ? t('From us') : t('From you'), f.form].filter(Boolean).join(', ');
   /** What waits for them, most pressing first. */
   const news = () => [L.unread > 0 && { name: 'chat', hot: true, title: L.unread === 1 ? t('1 new message') : t('{n} new messages', { n: L.unread }), text: L.list.findLast(m => m.fresh).text, href: pageOf('messages'), label: 'Read' },
     ...me.library.filter(g => g.status === 'changes').map(g => ({ name: 'form', hot: true, title: g.title, text: t('We asked for a few changes'), go: () => act.start(g), label: 'Open' })),
     ...me.library.filter(g => ['invited', 'draft'].includes(g.status)).map(g => ({ name: g.kind === 'guide' ? 'play' : 'form', title: g.title, text: g.status === 'invited' ? t('Sent to you, not started yet') : t('{done} of {n} parts done', { done: g.done.length, n: g.sections.length }), go: () => act.start(g), label: g.status === 'invited' ? 'Start' : 'Continue' })),
     ...coming.slice(0, 2).map(b => ({ name: 'cal', title: b.title, text: `${when(b.starts)}, ${t(b.status)}`, href: pageOf('bookings'), label: 'Open' }))].filter(Boolean);
+  /** What happened lately, from both sides, newest first. */
+  const lately = () => [...L.list.map(m => ({ name: 'chat', at: m.at, title: m.kind === 'client' ? t('You wrote') : t('We wrote'), text: m.text, href: pageOf('messages') })), ...me.files.map(f => ({ name: 'clip', at: f.created, title: f.name, text: from(f), href: pageOf('files') })), ...me.payments.map(p => ({ name: 'card', at: p.at, title: p.amount, text: t(p.status), href: pageOf('payments') })),
+    ...me.library.filter(g => g.submitted).map(g => ({ name: g.kind === 'guide' ? 'play' : 'form', at: g.submitted, title: g.title, text: t(g.kind === 'guide' ? 'Finished' : 'Submitted'), href: act.link(g) }))].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
   const newsList = (list, after) => h('ul.news', null, list.map(x => h(x.hot ? 'li.hot' : 'li', null, icon(x.name), h('span', null, h('strong', null, x.title), h('small', null, x.text)), x.go ? h('button.btn', { type: 'button', 'aria-label': `${t(x.label)}: ${x.title}`, onclick: () => { after?.(); x.go(); } }, t(x.label)) : x.href && h('a.btn', { href: x.href, 'aria-label': `${t(x.label)}: ${x.title}`, onclick: after }, t(x.label)))));
   const tile = (name, label, value, note, href) => h(href ? 'a.tile' : 'div.tile', { href }, icon(name), h('small', null, label), h('b', null, value), h('span', null, note));
   const dashboard = () => {
@@ -81,9 +86,9 @@ async function home(quietly) {
       h('div.dashcols', null, h('div', null, h('section.card', null, head(t('Needs your attention')), todo.length ? newsList(todo) : h('p.notetext', null, t('You are all caught up.'))),
         guides.length > 0 && h('section', null, head(t('Your visual onboarding'), more('guides')), guideCards([...guides].sort((a, b) => !!open(b) - !!open(a)).slice(0, 2), act)),
         forms.length > 0 && h('section', null, head(t('Your forms'), more('forms')), formTable([...forms].sort((a, b) => !!open(b) - !!open(a)).slice(0, 5), act)), !me.library.length && h('section.card', null, h('p.notetext', null, t('Nothing here yet.')))),
-      h('div', null, h('section.card', null, head(t('Messages'), more('messages')), last ? h('a.lastmsg', { href: pageOf('messages') }, h('small', null, `${last.kind === 'client' ? t('You') : C.def.design.brand || t('Us')}, ${when(last.at)}`), last.text) : h('p.notetext', null, t('No messages yet. Ask us anything.')), pageOf('messages') && h('a.btn', { href: pageOf('messages') }, icon('chat'), t(last ? 'Answer' : 'Write to us'))),
-        h('section.card', null, head(t('Your bookings'), more('bookings')), coming.length ? h('ul.rows', null, coming.slice(0, 3).map(bookingRow)) : h('p.notetext', null, t('Nothing planned.')), bookTool()),
-        h('section.card', null, head(t('Your files'), more('files')), me.files.length ? h('ul.rows', null, me.files.slice(0, 4).map(f => h('li', null, h('span', null, h('a', { href: fileUrl(f.id, f.token), target: '_blank', rel: 'noopener' }, f.name), h('small', null, from(f)))))) : h('p.notetext', null, t('No files yet.')))))].filter(Boolean));
+      h('div', null, h('section.card', null, head(t('Messages'), more('messages')), last ? h('a.lastmsg', { href: pageOf('messages') }, h('small', null, `${last.kind === 'client' ? t('You') : C.def.design.brand || t('Us')}, ${when(last.at)}`), last.text) : h('p.notetext', null, t('No messages yet. Ask us anything.')), pageOf('messages') && h('a.btn', { href: pageOf('messages') }, icon('chat'), t(last?.kind === 'agency' ? 'Answer' : 'Write to us'))),
+        h('section.card', null, head(t('Your bookings'), more('bookings')), coming.length ? h('ul.rows', null, coming.slice(0, 3).map(b => bookingRow(b))) : h('p.notetext', null, t('Nothing planned.')), bookTool()),
+        h('section.card', null, head(t('Your files'), more('files')), me.files.length ? h('ul.rows', null, me.files.slice(0, 4).map(f => h('li', null, h('span', null, h('a', { href: fileUrl(f.id, f.token), target: '_blank', rel: 'noopener' }, f.name), h('small', null, from(f)))))) : h('p.notetext', null, t('No files yet.'))), lately().length > 0 && h('section.card', null, head(t('Recent activity')), h('ul.news.lately', null, lately().map(x => h('li', null, icon(x.name), h('span', null, x.href ? h('a', { href: x.href }, x.title) : h('strong', null, x.title), h('small', null, x.text)), h('time', { datetime: x.at }, when(x.at))))))))].filter(Boolean));
     });
   };
   const send = h('input.vh', { type: 'file', id: 'sendfile', multiple: true, onchange: async () => {
@@ -100,7 +105,7 @@ async function home(quietly) {
     guides: x => shelfOf(x || t('Your visual onboarding'), guides),
     forms: x => shelfOf(x || t('Your forms'), has('guides') ? forms : me.library),
     messages: x => h('section.card', null, h('h2', null, x || t('Messages')), L.box()),
-    bookings: x => h('section.card', null, head(x || t('Your bookings'), bookTool('.primary')), coming.length ? h('ul.rows', null, coming.map(bookingRow)) : h('p.notetext', null, t('Nothing planned.')), late.length > 0 && [h('h3', { style: 'margin-top:26px' }, t('Earlier')), h('ul.rows', null, late.map(bookingRow))]),
+    bookings: x => h('section.card', null, head(x || t('Your bookings'), bookTool('.primary')), coming.length ? h('ul.rows', null, coming.map(b => bookingRow(b, true))) : h('p.notetext', null, t('Nothing planned.')), late.length > 0 && [h('h3', { style: 'margin-top:26px' }, t('Earlier')), h('ul.rows', null, late.map(b => bookingRow(b)))]),
     payments: x => card(x || t('Your payments'), me.payments.map(p => h('li', null, h('span', null, p.amount, h('small', null, when(p.at))), h('span', null, t(p.status)))), t('No payments yet.')),
     files: x => h('section.card', null, head(x || t('Your files'), h('span', null, send, h('label.btn.primary', { for: 'sendfile' }, icon('up'), t('Send us files')))), me.files.length ? fileLibrary(me.files, from) : h('p.notetext', null, t('No files yet.'))),
     profile: x => h('section.card', null, h('h2', null, x || t('Your details')), h('p', { style: 'margin-bottom:16px' }, me.email), details),
@@ -114,7 +119,7 @@ async function home(quietly) {
     const link = (p, name) => h('a', { href: '#' + p.id, 'aria-current': p === now ? 'page' : null }, icon(name), h('span', null, t(p.title)));
     const nav = h('nav.side', { id: 'pages', 'aria-label': t('Pages'), onclick: e => { if (e.target.closest('a')) nav.classList.remove('open'); } }, h('p.whoami', null, h('span.initials', { 'aria-hidden': 'true' }, (me.name || me.email).slice(0, 2).toUpperCase()), h('span', null, h('strong', null, me.name || me.email), h('small', null, me.company || me.email))),
       h('div.sidenav', null, shown.map(p => { const type = p.blocks.find(b => ICONS[b.type])?.type, a = link(p, ICONS[type] ?? 'text'); return type === 'messages' ? L.watch(a, () => { a.querySelector('.bubble')?.remove(); if (L.unread) a.append(h('b.bubble', null, L.unread)); }) : a; }), me.menu.map(p => h('a', { href: page('p', p.slug) }, icon('text'), h('span', null, p.title))), h('button', { type: 'button', onclick: bye }, icon('out'), h('span', null, t('Sign out')))));
-    const bell = tool('bell', t('Notifications'), () => { const list = news(), d = dialog(t('Notifications'), list.length ? newsList(list, () => d.close()) : h('p.notetext', null, t('You are all caught up.'))); });
+    const bell = tool('bell', t('Notifications'), () => { const list = news(), d = dialog(t('Notifications'), list.length ? newsList(list, () => d.close()) : h('p.notetext', null, t('You are all caught up.')), [alertsButton()].filter(Boolean)); });
     L.watch(bell, () => { const n = news().filter(x => x.hot).length; bell.querySelector('.bubble')?.remove(); if (n) bell.append(h('b.bubble', null, n)); bell.setAttribute('aria-label', n ? `${t('Notifications')}, ${t('{n} new', { n })}` : t('Notifications')); });
     const tools = [bell, tool('cal', t('Book a time'), () => askTime('/api/portal/book', false, () => home(true)))], top = scrollY, home0 = [t(shown[0].title), '#' + shown[0].id];
     if (item) { scrollTo(0, 0); return render(nav, tools, crumbs([home0, now !== shown[0] && [t(now.title), '#' + now.id], ...(item.folder ? item.folder.split('/') : []).map((x, i, a) => [x, `#in/${now.id}/${encodeURIComponent(a.slice(0, i + 1).join('/'))}`]), [item.title]]), itemPage(item, act)); }

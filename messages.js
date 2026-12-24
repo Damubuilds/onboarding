@@ -1,5 +1,5 @@
 // Messages between a client and the agency, drawn the same on the form, in the portal and on pages.
-import { h, api, toast, when, field, textOn, inLines, icon, dialog, size, fileUrl, tool, trying } from './ui.js';
+import { h, api, toast, when, field, textOn, inLines, icon, dialog, size, fileUrl, tool, trying, nudge, alertsOn } from './ui.js';
 import { linesOf, zoneName } from './rules.js';
 import { t } from './lang.js';
 import { page } from './site.js';
@@ -8,7 +8,8 @@ const chip = f => h('a.filechip', { href: fileUrl(f.id, f.token), target: '_blan
 export const thread = (list, us) => {
   if (!list.length) return h('p.notetext', { style: 'margin-bottom:18px' }, t('No messages yet. Ask us anything.'));
   const many = new Set(list.map(m => m.form)).size > 1; // which form it is about only matters when there are several
-  return h('ul.msgs', null, list.map(m => h(m.kind === 'client' ? 'li.me' : 'li', null, h('small', null, [m.kind === 'client' ? t('You') : us || t('Us'), when(m.at), many && m.form].filter(Boolean).join(', '), (m.fresh || m.wasNew) && h('b.newtag', null, t('New'))), m.text, m.files?.length > 0 && h('div.filechips', null, m.files.map(chip)))));
+  const seen = list.findLast(m => m.kind === 'client'), told = seen?.read && seen;
+  return h('ul.msgs', null, list.map(m => h(m.kind === 'client' ? 'li.me' : 'li', null, h('small', null, [m.kind === 'client' ? t('You') : us || t('Us'), when(m.at), many && m.form].filter(Boolean).join(', '), (m.fresh || m.wasNew) && h('b.newtag', null, t('New'))), m.text, m.files?.length > 0 && h('div.filechips', null, m.files.map(chip)), m === told && h('small', null, t('Seen')))));
 };
 
 /** send(text, file ids) saves it; the box is only emptied once that worked. attach(file) uploads one and gives back { id, name }. */
@@ -46,10 +47,10 @@ export function live(base, list, us, max) {
     watch(el, fn) { watchers.push({ el, fn }); fn(); return el; },
     async refresh() {
       const { messages } = await api('GET', base + '/messages'), added = messages.filter(m => m.fresh && !L.list.some(x => x.id === m.id)), old = new Set(L.list.filter(m => m.wasNew).map(m => m.id));
-      if (messages.length === L.list.length && !added.length) return;
+      const reads = list => list.filter(m => m.read).length; if (messages.length === L.list.length && !added.length && reads(messages) === reads(L.list)) return;
       L.list = messages.map(m => ({ ...m, wasNew: old.has(m.id) })); tell();
       if (added.length && ![...document.querySelectorAll('.convo')].some(x => x.checkVisibility())) toast(`${us || t('Us')}: ${added.at(-1).text.slice(0, 120)}`);
-      if (added.length) L.onnew?.();
+      if (added.length) { nudge(us || t('Us'), added.at(-1).text.slice(0, 160)); L.onnew?.(); }
     },
     /** The messages and the box to answer in. Seeing it marks them read. */
     box(before = text => text) {
@@ -63,25 +64,25 @@ export function live(base, list, us, max) {
   };
   const poll = async () => {
     clearTimeout(timer); if (stopped) return;
-    try { if (!document.hidden) await L.refresh(); } catch (e) { if ([401, 404].includes(e.status)) return; }
+    try { if (!document.hidden || alertsOn()) await L.refresh(); } catch (e) { if ([401, 404].includes(e.status)) return; }
     if (!stopped) timer = setTimeout(poll, 15000);
   };
   if (!trying) { timer = setTimeout(poll, 15000); document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); }); }
   return L;
 }
 
-/** Asks for a time. visitor: nobody is signed in, so it also asks who they are. */
-export function askTime(url, visitor, done) {
+/** Asks for a time. visitor: nobody is signed in, so it also asks who they are. old: the booking to move. */
+export function askTime(url, visitor, done, old) {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone, now = new Date(), today = new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), err = h('p.err', { role: 'alert' });
   const input = (label, name, type, extra) => h('div.q', null, h('label', { for: 'bk-' + name }, label), h('input', { id: 'bk-' + name, name, type, ...extra }));
   const box = h('form', { id: 'askTime', onsubmit: async e => {
     e.preventDefault(); const b = d.querySelector('.primary'); b.disabled = true; err.textContent = '';
-    try { await api('POST', url, { ...Object.fromEntries(new FormData(box)), zone, page: document.title }); d.close(); toast(t('Request sent. We will confirm the time.')); await done?.(); }
+    try { await api(old ? 'PUT' : 'POST', url, { ...Object.fromEntries(new FormData(box)), zone, page: document.title }); d.close(); toast(t('Request sent. We will confirm the time.')); await done?.(); }
     catch (x) { err.textContent = x.message; b.disabled = false; }
   } }, visitor && h('div.two', null, input(t('Your name'), 'name', 'text', { autocomplete: 'name', required: true }), input(t('Email'), 'email', 'email', { autocomplete: 'email', required: true })), visitor && h('input.vh', { name: 'website', tabindex: '-1', autocomplete: 'off', 'aria-hidden': 'true' }),
-  h('div.two', null, input(t('Date'), 'date', 'date', { min: today, required: true }), input(t('Time'), 'time', 'time', { required: true }), h('div.q', null, h('label', { for: 'bk-minutes' }, t('Length')), h('select', { id: 'bk-minutes', name: 'minutes', value: '30' }, [15, 30, 45, 60, 90].map(n => h('option', { value: n }, t('{n} min', { n })))))),
-  h('p.help', { style: 'margin-top:8px' }, t('Your own time, {zone}.', { zone: zoneName(zone) })), input(t('What is it about?'), 'title', 'text', { maxlength: 120 }), h('div.q', null, h('label', { for: 'bk-notes' }, t('Anything we should prepare?')), h('textarea', { id: 'bk-notes', name: 'notes', rows: 3, maxlength: 2000 })), err);
-  const d = dialog(t('Book a time'), box, [h('button.btn.primary', { form: 'askTime' }, t('Ask for this time'))]);
+  h('div.two', null, input(t('Date'), 'date', 'date', { min: today, required: true }), input(t('Time'), 'time', 'time', { required: true }), h('div.q', null, h('label', { for: 'bk-minutes' }, t('Length')), h('select', { id: 'bk-minutes', name: 'minutes', value: String(old?.minutes ?? 30) }, [15, 30, 45, 60, 90].map(n => h('option', { value: n }, t('{n} min', { n })))))),
+  h('p.help', { style: 'margin-top:8px' }, t('Your own time, {zone}.', { zone: zoneName(zone) })), !old && input(t('What is it about?'), 'title', 'text', { maxlength: 120 }), h('div.q', null, h('label', { for: 'bk-notes' }, t('Anything we should prepare?')), h('textarea', { id: 'bk-notes', name: 'notes', rows: 3, maxlength: 2000 })), err);
+  const d = dialog(old ? `${t('Move')}: ${old.title}` : t('Book a time'), box, [h('button.btn.primary', { form: 'askTime' }, t('Ask for this time'))]);
 }
 
 /** For visitors who are not signed in. What they send lands in the inbox as a new conversation. */

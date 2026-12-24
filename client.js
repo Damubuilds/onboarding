@@ -39,9 +39,18 @@ function topBar(x, d, before, middle, ...more) {
   const c = x.course ?? x.def?.course, link = safeUrl(c?.booking), kindKey = `${kind}/${key}`;
   const book = d.booking !== 'off' && !x.anonymous && (link ? h('a.btn.tool', { href: link, target: '_blank', rel: 'noopener', title: t('Book a time'), 'aria-label': t('Book a time') }, icon('cal'), h('span', null, t('Book a time')))
     : tool('cal', t('Book a time'), () => askTime(kind === 'r' ? base + '/book' : me ? '/api/portal/book' : '/api/book', kind !== 'r' && !me, () => L?.refresh())));
-  const signIn = () => { if (trying) return toast(t('This is a preview, so nothing is sent.'), true); try { sessionStorage.setItem('next', kindKey); } catch { /* private mode: they open the link again */ } location.href = page('portal'); };
+  const signIn = () => { if (trying) return toast(t('This is a preview, so nothing is sent.'), true); if (S?.canAccount || S?.canLink) return access(); portalNext(); };
+  const portalNext = () => { try { sessionStorage.setItem('next', kindKey); } catch { /* private mode: they open the link again */ } location.href = page('portal'); };
+  /** Halfway through a form: a login for the same email keeps this form and its messages in one place. */
+  const access = () => { const d = dialog(t('Sign in'), h('div', null, S.canAccount ? account('dialogpw') : [h('p', null, t('We can email you a link to set a password. It goes to the address you gave on this form, so this form and its messages will be in your dashboard.')),
+    h('div.go', null, h('button.btn.primary', { type: 'button', onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await api('POST', base + '/login'); d.close(); toast(t('Check your email. The link works for one hour.')); } catch (x) { toast(x.message, true); b.disabled = false; } } }, t('Email me the link')))]), [h('button.btn', { type: 'button', onclick: portalNext }, t('I already have a login'))]); };
   return h('div.top', null, before, me && tool('back', t('Dashboard'), desk(), '.back'), brand(d), headLinks(d), middle || h('span.grow'), ...more, h('div.tools', null, L?.button(act(messages)), book, modeButton(d), !me && !editing && tool('user', t('Sign in'), signIn, '.signin')));
 }
+const account = id => h('form', { onsubmit: async e => { e.preventDefault(); try { await api('POST', `${base}/account`, Object.fromEntries(new FormData(e.target))); location.href = page('portal'); } catch (x) { toast(x.message, true); } } },
+  h('p', { style: 'margin-bottom:14px' }, t('Set a password to see all your forms and payments in one place.')), h('div.q', null, h('label', { for: id }, t('New password')), h('p.help', null, t('At least 10 characters')), h('input', { id, name: 'password', type: 'password', autocomplete: 'new-password', minlength: 10, required: true })), h('div.go', null, h('button.btn.primary', null, t('Create a login'))));
+/** Signed in, but this form was started with another email: without this its answers and messages never show in their dashboard. */
+const joinNote = () => me && S.canJoin && h('div.notice.noprint', { role: 'status' }, h('strong', null, t('This form is not in your dashboard yet')), t('It was filled in with another email. Add it to keep its answers and messages with the rest.'),
+  h('div', { style: 'margin-top:12px' }, h('button.btn.primary', { type: 'button', onclick: act(async () => { if (!await save()) return; await api('POST', '/api/portal/join', { token: key }); toast(t('Added to your dashboard')); location.reload(); }) }, t('Add to my dashboard'))));
 const footer = d => (d.footer || d.footerLinks?.length > 0) && h('footer.foot', null, d.footer, links(d.footerLinks));
 const pageTitle = (title, lead, kicker) => h('header', null, kicker && h('p.kicker', null, kicker), h('h1', { tabindex: -1 }, title), lead && h('p.lead', null, lead));
 
@@ -147,7 +156,7 @@ const copyTool = () => tool('link', t('Copy my link'), () => copy(location.href.
 const sharedCard = () => S.shared?.length > 0 && h('section.card.noprint', { style: 'margin-top:20px' }, h('h2', null, t('Files from us')), h('ul.rows', null, S.shared.map(f => h('li', null, h('a', { href: fileUrl(f.id, f.token), target: '_blank', rel: 'noopener' }, f.name), h('span', null, size(f.size))))));
 /** The course look: the player or a title picture, progress, the lesson, then the tabs. */
 let talk;
-const place = () => trail([S.def.title, () => go(0)], [steps()[at]?.title ?? ending()]);
+const place = () => [trail([S.def.title, () => go(0)], [steps()[at]?.title ?? ending()]), joinNote()];
 function courseFrame(body, stage, lesson) {
   const d = S.def.design, c = S.def.course ?? {}, list = steps(), lessons = list.map(lessonOf), cover = coverOf(c, lessons);
   const o = { cover, done: S.done, at, locked, open: i => go(i), after: [!watchOnly(S.def) && h('button.also', { type: 'button', 'aria-current': at === list.length ? 'step' : null, onclick: () => go(list.length) }, ending()), h('button.also.phonecopy', { type: 'button', onclick: () => copy(location.href.split('#')[0]) }, t('Copy my link'))] };
@@ -311,10 +320,8 @@ function status() {
     try { const out = await api('POST', `${base}/pay`, { method: m.id }); if (out.url) return location.assign(out.url); await load(); status(); toast(t('Thank you. We will confirm when it arrives.')); }
     catch (x) { toast(x.message, true); e.target.disabled = false; }
   };
-  const account = h('form', { onsubmit: async e => { e.preventDefault(); try { await api('POST', `${base}/account`, Object.fromEntries(new FormData(e.target))); location.href = page('portal'); } catch (x) { toast(x.message, true); } } },
-    h('p', { style: 'margin-bottom:14px' }, t('Set a password to see all your forms and payments in one place.')), h('div.q', null, h('label', { for: 'newpw' }, t('New password')), h('p.help', null, t('At least 10 characters')), h('input', { id: 'newpw', name: 'password', type: 'password', autocomplete: 'new-password', minlength: 10, required: true })), h('div.go', null, h('button.btn.primary', null, t('Create a login'))));
   render(topBar(S, d, null, null, copyTool()),
-    h('main', null, h('div.page', null, trail([S.def.title, course() && (() => go(0))], [t('Your answers')]), h('section.card.success', null, h('h1', { tabindex: -1 }, f.title), f.message && h('p.lead', null, f.message)), course() && h('div.go.noprint', { style: 'margin-bottom:20px' }, h('button.btn', { type: 'button', onclick: () => go(0) }, t('Watch again'))), f.blocks?.length > 0 && h('div.blocks.noprint', null, content(f.blocks, { data: S.data, client: S.client, widgets: parts.widgets })),
+    h('main', null, h('div.page', null, trail([S.def.title, course() && (() => go(0))], [t('Your answers')]), joinNote(), h('section.card.success', null, h('h1', { tabindex: -1 }, f.title), f.message && h('p.lead', null, f.message)), course() && h('div.go.noprint', { style: 'margin-bottom:20px' }, h('button.btn', { type: 'button', onclick: () => go(0) }, t('Watch again'))), f.blocks?.length > 0 && h('div.blocks.noprint', null, content(f.blocks, { data: S.data, client: S.client, widgets: parts.widgets })),
       h('section.card.noprint', null, h('h2', null, t('Where things stand')), S.submitted && h('p', null, t('Submitted {when}', { when: when(S.submitted) })),
         h('ol.track-status', null, order.map((s, i) => h(`li${i < now || S.status === 'complete' ? '.done' : i === now ? '.now' : ''}`, { 'aria-current': i === now ? 'step' : null }, t(STATUS[s]))))),
       pay && h('section.card.noprint', null, h('h2', null, payLabel), S.due && h('p.due', null, t('Amount due: {amount}', { amount: S.due.text })), f.payInfo && h('p.notetext', null, f.payInfo),
@@ -325,7 +332,7 @@ function status() {
       h('section.card.noprint', null, h('h2', null, t('Messages')),
         L.box(),
         S.support && h('p.help', { style: 'margin-top:14px' }, t('Or email '), h('a', { href: `mailto:${S.support}` }, S.support))),
-      sharedCard(), S.canAccount && h('section.card.noprint', null, h('h2', null, t('Create a login')), account),
+      sharedCard(), S.canAccount && h('section.card.noprint', null, h('h2', null, t('Create a login')), account('newpw')),
       h('div.go.noprint', { style: 'margin-bottom:20px' }, h('h2', null, t('Your answers')), h('div', { style: 'display:flex;gap:10px' }, h('button.btn', { type: 'button', onclick: () => print() }, t('Print')), h('a.btn', { href: `${API}${base}/pdf` }, t('Download PDF')))),
       answerCards(new Map(), false), footer(d))));
 }
