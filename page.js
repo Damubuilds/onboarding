@@ -5,13 +5,16 @@ import { t, setLang, lang } from './lang.js';
 import { headerBar, footerBar, widgetBox, brand } from './parts.js';
 import { key, page, sandbox } from './site.js';
 
+const booking = location.pathname.endsWith('/b/'); // a booking page is a custom page that the server makes
 const app = document.getElementById('app'), message = (text, button) => app.replaceChildren(h('main', null, h('div.page', null, h('h1', null, text), h('div.go', null, button))));
 async function start() { try {
-  const p = await api('GET', '/api/p/' + encodeURIComponent(key())), { meta } = p, style = 'display:block;width:100%;border:0;', box = 'max-width:var(--width);margin:0 auto;padding:16px 20px', at = scrollY;
+  const p = await api('GET', booking ? '/api/b/' + encodeURIComponent(key() || 'all') : '/api/p/' + encodeURIComponent(key())), { meta } = (setLang(p.language), p), style = 'display:block;width:100%;border:0;', box = 'max-width:var(--width);margin:0 auto;padding:16px 20px', at = scrollY;
+  document.documentElement.lang = lang();
+  if (booking) p.title = t(p.title);
   document.title = meta.seoTitle || p.title;
   if (!trying && meta.description) document.head.append(h('meta', { name: 'description', content: meta.description }));
   if (!trying && (meta.noindex || meta.who === 'clients')) document.head.append(h('meta', { name: 'robots', content: 'noindex' }));
-  setLang(p.language); document.documentElement.lang = lang(); theme(document.documentElement, { ...p.design, width: meta.width || 900, mode: 'light' });
+  theme(document.documentElement, { ...p.design, width: meta.width || 900, mode: 'light' });
   const main = h('main.bands', null, p.client && meta.crumbs !== false && h('div.band', null, h('div.bandin', null, crumbs([[t('Dashboard'), page('portal')], [p.title]]))),
     meta.showTitle && h('div.band', null, h('div.bandin', null, h('h1', null, p.title))), bands(p.blocks, { widgets: p.widgets, builder: trying }), p.parts.map(x =>
     x.kind === 'html' ? sandbox(h('iframe', { title: p.title, 'data-grow': true, scrolling: 'no', style: style + 'height:60px' }), { html: x.html, css: p.css, js: p.js, width: meta.width }, true)

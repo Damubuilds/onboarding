@@ -61,7 +61,7 @@ export async function api(method, url, body, file) {
 export function toast(text, bad, stay) {
   let box = document.getElementById('toasts');
   if (!box) document.body.append(box = h('div', { id: 'toasts', role: 'status', 'aria-live': 'polite' }));
-  (document.querySelector('dialog[open]') ?? document.body).append(box); // stay above an open dialog
+  ([...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body).append(box); // stay above an open dialog
   const note = h(bad ? 'div.toast.bad' : 'div.toast', null, text);
   box.append(note);
   if (!stay) setTimeout(() => note.remove(), bad ? 7000 : 3500);
@@ -75,6 +75,32 @@ export function dialog(title, body, actions = []) {
   document.body.append(d);
   d.showModal();
   return d;
+}
+
+/** One record beside the page it is in. spec: { key, title, sub, badge, tone, page, tiles: [[label, value]], step: { text, prev, next }, tabs: [[name, draw, count]], foot }.
+ *  A tab's draw may take a while. Drag the tabs into the order you like; it is remembered for every record of this kind. */
+export function panel(first) {
+  let tab, run = 0;
+  const leave = () => { document.activeElement?.blur?.(); d.close(); }, saved = h('small.savednote', { role: 'status' }), d = h('dialog.peek', { onclose: () => d.remove(), oncancel: e => { if (e.target === d) document.activeElement?.blur?.(); }, onpointerdown: e => { if (e.target === d) leave(); } }); // leaving a field saves it
+  d.saved = () => { saved.textContent = t('Saved'); };
+  d.paint = (spec, stay) => {
+    const place = 'tabs-' + spec.key, order = (kept(place) ?? '').split('|'), at = x => { const i = order.indexOf(x[0]); return i < 0 ? 99 : i; }, tabs = spec.tabs.toSorted((a, b) => at(a) - at(b)), body = h('div.body', { role: 'tabpanel', tabindex: -1 }), top = stay ? d.querySelector('.body')?.scrollTop : 0;
+    if (!tabs.some(x => x[0] === tab)) tab = tabs[0][0];
+    const open = async (name, y = 0) => {
+      const mine = ++run; tab = name; for (const b of bar.children) b.setAttribute('aria-selected', String(b.dataset.tab === name));
+      let kids; try { const got = tabs.find(x => x[0] === name)[1](); if (got instanceof Promise) body.replaceChildren(h('p.muted', { role: 'status' }, t('Loading'))); kids = await got; } catch (e) { kids = h('p.err', { role: 'alert' }, e.message); }
+      if (mine !== run) return; body.replaceChildren(...[kids].flat(Infinity).filter(Boolean)); body.scrollTop = y;
+    };
+    const bar = h('div.peektabs', { role: 'tablist' }, tabs.map(([name, , n]) => h('button', { type: 'button', role: 'tab', 'data-tab': name, draggable: 'true', onclick: () => open(name), ondragstart: e => e.dataTransfer.setData('text/tab', name), ondragover: e => { if (e.dataTransfer.types.includes('text/tab')) e.preventDefault(); },
+      ondrop: e => { const from = e.dataTransfer.getData('text/tab'); if (!from || from === name) return; e.preventDefault(); const list = [...bar.children], a = list.find(x => x.dataset.tab === from); list.indexOf(a) < list.indexOf(e.currentTarget) ? e.currentTarget.after(a) : e.currentTarget.before(a); keep(place, [...bar.children].map(x => x.dataset.tab).join('|')); } }, t(name), n > 0 && h('small', null, n))));
+    const step = (fn, name, label) => h('button.btn.icon', { type: 'button', 'aria-label': label, title: label, disabled: !fn, onclick: fn || null }, icon(name)), foot = (spec.foot ?? []).filter(Boolean);
+    saved.textContent = ''; d.setAttribute('aria-label', spec.title); d.style.setProperty('--tone', /^#[0-9a-f]{6}$/i.test(spec.tone) ? spec.tone : 'var(--primary)');
+    d.replaceChildren(h('header', null, h('div.peekbar', null, spec.step && [step(spec.step.prev, 'back', t('Previous')), step(spec.step.next, 'next', t('Next')), h('small', null, spec.step.text)], saved, h('span', { style: 'flex:1' }), spec.page && h('a.btn.quiet', { href: spec.page }, t('Open full page')), h('button.btn.quiet', { type: 'button', onclick: leave }, t('Close'))),
+      h('div.peekhead', null, h('h2', { tabindex: -1, autofocus: true }, spec.title), spec.badge), spec.sub && h('p', null, spec.sub)),
+      ...[spec.tiles?.length && h('dl.peektiles', null, spec.tiles.map(([label, value]) => h('div', null, h('dt', null, label), h('dd', null, value)))), tabs.length > 1 && bar, body, foot.length && h('footer', null, foot)].filter(Boolean));
+    open(tab, top ?? 0);
+  };
+  document.body.append(d); d.paint(first); d.showModal(); return d;
 }
 
 /** A notice from the browser itself, for when this tab is in the background. It needs their yes, and an open tab. */
@@ -101,6 +127,9 @@ export const dates = { zone: undefined, style: '' };
 const ORDER = { 'MM/DD/YYYY': 'en-US', 'DD/MM/YYYY': 'en-GB', 'YYYY-MM-DD': 'en-CA' };
 export function when(iso) {
   if (!iso) return '';
+  return written(iso).replace(/[ \u202f]/g, '\u00a0').replace(/,\u00a0(?=[^,]*$)/, ', '); // a date and a time never break in the middle
+}
+function written(iso) {
   const d = new Date(iso), timeZone = dates.zone || undefined;
   return ORDER[dates.style] ? `${d.toLocaleDateString(ORDER[dates.style], { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })}, ${d.toLocaleTimeString(undefined, { timeZone, timeStyle: 'short' })}` : d.toLocaleString(undefined, { timeZone, dateStyle: 'medium', timeStyle: 'short' });
 }

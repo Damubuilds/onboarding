@@ -1,8 +1,9 @@
 // Builders for the reusable parts: headers, footers, widgets, client portals and custom pages.
 import { h, toast, copy, FONTS, theme } from './ui.js';
-import { LOOKS, MODES, FIELDS, PAGE_BLOCKS, PORTAL_BLOCKS, PLACING, portalPages } from './blocks.js';
+import { LOOKS, MODES, FIELDS, PAGE_BLOCKS, PORTAL_BLOCKS, PLACING, MEETS, portalPages } from './blocks.js';
+import { booking } from './book.js';
 import { bands } from './messages.js';
-import { WIDGETS, copyName, linesOf, stepOf, putIn, takeOut } from './rules.js';
+import { WIDGETS, copyName, linesOf, stepOf, putIn, takeOut, zoneName } from './rules.js';
 import { LANGUAGES } from './lang.js';
 import { headerBar, footerBar, widgetBox, SLOTS, ITEMS, SOCIAL } from './parts.js';
 import { api, act, btn, named, f, check, options, pickFile, upload, show, empty, table, grid, publicUrl, settings, sure, folders, inFolder, dragRow, cards, layoutButton, cardList } from './admin.js';
@@ -49,10 +50,10 @@ export const moveButtons = (list, i, what, go) => { const shared = linesOf(list)
     .map(([way, label, title]) => h('button.btn.small', { type: 'button', disabled: !stepOf(list, i, way), title, 'aria-label': `${label}: ${what}`, onclick: () => go(way) }, label)); };
 let openBlock; // the one block whose settings show; the others are one line each
 /** Content you can add, order and edit. change(fn, key) runs an edit; without a key it was more than typing. */
-export function blockEditor(list, kinds, { widgets = [], forms = [], placing }, change) {
-  const box = h('div.stack'), from = { widgets: Object.fromEntries(widgets.map(w => [w.id, w.name])), forms: Object.fromEntries(forms.map(x => [x.slug, x.title])) }; let moving = null;
+export function blockEditor(list, kinds, { widgets = [], forms = [], meetings = [], placing }, change) {
+  const box = h('div.stack'), from = { widgets: Object.fromEntries(widgets.map(w => [w.id, w.name])), forms: Object.fromEntries(forms.map(x => [x.slug, x.title])), meetings: Object.fromEntries(meetings.map(x => [x.id, x.name])) }; let moving = null;
   const edit = fn => { change(fn); paint(); };
-  const fields = x => { const b = binder(x, null, change); return h('div.stack', null, [...(FIELDS[x.type] ?? [['label', 'Heading']]), ...(x.beside ? [] : placing ?? [])].map(([key, label, o = {}]) => [b(key, label, o.from ? { ...o, options: { '': 'Choose one', ...from[o.from] } } : o), o.upload && b.file(key, 'Upload a file', o.upload, paint)]), placing && x.beside && h('p.muted', null, 'Width, space and background are set on the first block of this line.')); };
+  const fields = x => { const b = binder(x, null, change); return h('div.stack', null, [...(FIELDS[x.type] ?? [['label', 'Heading']]), ...(x.beside ? [] : placing ?? [])].map(([key, label, o = {}]) => [b(key, label, o.from ? { ...o, options: { '': o.none ?? 'Choose one', ...from[o.from] } } : o), o.upload && b.file(key, 'Upload a file', o.upload, paint)]), placing && x.beside && h('p.muted', null, 'Width, space and background are set on the first block of this line.')); };
   const paint = () => box.replaceChildren(...list.map((x, i) => h(x.beside ? 'div.rowitem.beside' : 'div.rowitem', { ondragover: e => moving !== null && e.preventDefault(), ondrop: e => { if (moving === null) return; e.preventDefault(); e.stopPropagation(); const at = moving; moving = null; edit(() => putIn(list, [list[at]], x, at < i ? 'below' : 'above')); } },
     h('div.row', null, h('span.grip', { draggable: 'true', ondragstart: e => { moving = i; e.dataTransfer.setData('text/plain', 'block'); }, ondragend: () => { moving = null; } }, 'Drag'), h('button.blockname', { type: 'button', 'aria-expanded': String(x === openBlock), onclick: () => { openBlock = x === openBlock ? null : x; paint(); } }, h('strong', null, kinds[x.type] ?? x.type), x.label && h('small', null, x.label), x.beside && h('small', null, 'Same line as the one above')), h('span.grow'),
       moveButtons(list, i, x.label || kinds[x.type], way => edit(() => putIn(list, ...stepOf(list, i, way)))),
@@ -60,7 +61,7 @@ export function blockEditor(list, kinds, { widgets = [], forms = [], placing }, 
   h('select', { 'aria-label': 'Add content', onchange: e => { const type = e.target.value; if (type) edit(() => { list.push(openBlock = { type, ...FRESH[type] }); }); } }, h('option', { value: '' }, 'Add content'), options(kinds)));
   paint(); return box;
 }
-const FRESH = { banner: { label: 'Your heading' }, note: { text: 'Write something helpful here.' }, contact: { label: 'Write to us' } };
+const FRESH = { banner: { label: 'Your heading' }, note: { text: 'Write something helpful here.' }, contact: { label: 'Write to us' }, booking: { label: 'Book a time' } };
 const linkRow = redraw => x => { const b = binder(x, redraw); return h('div.grid2', null, b('label', 'Text'), b('url', 'Link', { placeholder: 'https://' })); };
 let previewTimer;
 function runCode(frame, code) { clearTimeout(previewTimer); previewTimer = setTimeout(() => sandbox(frame, code()), 400); }
@@ -86,19 +87,20 @@ function undoable(now, open) {
 }
 
 /** List, editor and live preview for one kind of saved part. */
-function library({ kind, hash, title, noun, intro, fresh, thumb, editor }) {
+function library(it) {
+  const { kind, hash, title, noun, intro, fresh, thumb, editor, none, hint = 'Only you see this.', tools, actions } = it;
   return async id => {
-    const all = await api('GET', 'parts/' + kind), item = id === 'new' ? { name: '', def: fresh() } : all.find(x => x.id === Number(id)), again = () => library({ kind, hash, title, noun, intro, fresh, thumb, editor })();
-    if (!item) { const fold = await folders(kind, again), list = h('div'); fold.rows = all; fold.draw = () => list.replaceChildren(fold.only(all).length ? h('div.partlist', null, fold.only(all).map(x => h('article.panel', dragRow(fold, x), h('div.partview', { inert: true }, thumb(x)), h('div.row', null, fold.tick(x), h('a', { href: `#/${hash}/${x.id}` }, h('strong', null, x.name)), x.folder && h('span.tag', null, x.folder), h('span.grow'), h('a.btn.small', { href: `#/${hash}/${x.id}` }, 'Edit'),
+    const all = await api('GET', 'parts/' + kind), item = id === 'new' ? { name: '', def: fresh() } : all.find(x => x.id === Number(id)), again = () => library(it)();
+    if (!item) { const fold = await folders(kind, again), list = h('div'); fold.rows = all; fold.draw = () => list.replaceChildren(fold.only(all).length ? h('div.partlist', null, fold.only(all).map(x => h('article.panel', dragRow(fold, x), h('div.partview', { inert: true }, thumb(x)), h('div.row', null, fold.tick(x), h('a', { href: `#/${hash}/${x.id}` }, h('strong', null, x.name)), x.folder && h('span.tag', null, x.folder), h('span.grow'), h('a.btn.small', { href: `#/${hash}/${x.id}` }, 'Edit'), tools?.(x),
         named(btn('Duplicate', async () => { await api('POST', 'parts/' + kind, { name: copyName(x.name, all.map(y => y.name)), def: x.def }); await again(); }, '.small'), x.name),
-        named(btn('Delete', () => sure(`Delete this ${noun}?`, `"${x.name}" disappears from every form and page that uses it.`, 'Delete for good', async () => { await api('DELETE', `parts/${kind}/${x.id}`); await again(); }), '.small.danger'), x.name))))) : h('div.panel', null, empty(all.length ? `Nothing in this folder.` : kind === 'portal' ? 'Clients see the standard portal at /portal. Make your own to change its pages and look.' : `No ${noun}s yet.`, h('a.btn.primary', { href: `#/${hash}/new` }, `New ${noun}`))));
-      show(title, h('a.btn.primary', { href: `#/${hash}/new` }, `New ${noun}`), h('p.muted', { style: 'margin:-10px 0 20px' }, intro), fold.bar, list); fold.paint(); return fold.draw(); }
+        named(btn('Delete', () => sure(`Delete this ${noun}?`, `"${x.name}" disappears from every form and page that uses it.`, 'Delete for good', async () => { await api('DELETE', `parts/${kind}/${x.id}`); await again(); }), '.small.danger'), x.name))))) : h('div.panel', null, empty(all.length ? `Nothing in this folder.` : kind === 'portal' ? 'Clients see the standard portal at /portal. Make your own to change its pages and look.' : none ?? `No ${noun}s yet.`, h('a.btn.primary', { href: `#/${hash}/new` }, `New ${noun}`))));
+      show(title, [actions?.(all), h('a.btn.primary', { href: `#/${hash}/new` }, `New ${noun}`)], h('p.muted', { style: 'margin:-10px 0 20px' }, intro), fold.bar, list); fold.paint(); return fold.draw(); }
     let saved, name;
     const now = () => JSON.stringify({ name: name.value, def: item.def }), undo = undoable(now, async x => { item.def = x.def; await open(x.name); });
     const save = async () => { const out = await api('POST', 'parts/' + kind, { id: item.id, name: name.value, def: item.def }); saved = now(); toast('Saved'); if (item.id) item.name = name.value; else location.hash = `#/${hash}/${out.id}`; };
     const open = async called => {
-      name = h('input', { value: called, placeholder: `For example: Main ${noun}` });
-      const view = h('div.partview.live'), controls = h('div.panel.stack', null, f('Name', name, 'Only you see this.')), { draw, fields, side } = await editor(item, view);
+      name = h('input', { value: called, placeholder: kind === 'meeting' ? 'For example: Kick-off call' : `For example: Main ${noun}`, oninput: () => { item.name = name.value; draw(); } });
+      const view = h('div.partview.live'), controls = h('div.panel.stack', null, f('Name', name, hint)), { draw, fields, side } = await editor(item, view);
       controls.append(...fields.flat(2).filter(Boolean));
       show({ title: item.id ? item.name : `New ${noun}`, trail: inFolder(kind, hash, item.folder) }, [side?.(), h('a.btn', { href: '#/' + hash }, 'All ' + title.toLowerCase()), undo.buttons(), btn('Save', save, '.primary')], editorAndPreview(kind === 'portal' ? 'div.studio.big' : 'div.studio', { oninput: undo.later, onchange: undo.later, onclick: undo.later, ondrop: undo.later }, controls, h('section.panel', null, h('h2', null, 'Preview'), view)));
       draw();
@@ -151,14 +153,52 @@ export const widgets = library({ kind: 'widget', hash: 'widgets', title: 'Widget
       side: () => item.id && btn('Copy page code', () => copy(`[[widget ${item.id}]]`)) };
   } });
 
+const WEEK = [[1, 'Monday'], [2, 'Tuesday'], [3, 'Wednesday'], [4, 'Thursday'], [5, 'Friday'], [6, 'Saturday'], [0, 'Sunday']];
+/** Opening hours, a line per day with as many stretches as you like. */
+function weekHours(hours, redraw) {
+  const box = h('div.week'), set = fn => { fn(); paint(); redraw(); };
+  const time = (range, i, label) => h('input', { type: 'time', step: 300, value: range[i], 'aria-label': label, onchange: e => { if (e.target.value) { range[i] = e.target.value; redraw(); } } });
+  const paint = () => box.replaceChildren(...WEEK.map(([d, name]) => { const list = hours[d] ?? []; return h('div', null, check(name, { checked: list.length > 0, onchange: e => set(() => { if (e.target.checked) hours[d] = [['09:00', '17:00']]; else delete hours[d]; }) }),
+    h('div', null, list.length ? list.map((r, i) => h('div.row', null, time(r, 0, `${name} from`), h('span', null, 'to'), time(r, 1, `${name} to`), h('button.btn.small.quiet.x', { type: 'button', title: 'Remove', 'aria-label': `Remove ${name} ${r.join(' to ')}`, onclick: () => set(() => { list.splice(i, 1); if (!list.length) delete hours[d]; }) }, '×'))) : h('span.muted', null, 'Closed'),
+      list.length > 0 && h('div.row', null, btn('Add hours', () => set(() => { const last = list.at(-1)[1]; list.push(last < '22:00' ? [last, '23:00'] : ['06:00', '08:00']); }), '.small.quiet'), d === 1 && btn('Copy to Tue to Fri', () => set(() => { for (const x of [2, 3, 4, 5]) hours[x] = structuredClone(list); }), '.small.quiet')))); }));
+  paint(); return box;
+}
+const hoursText = hours => { const on = WEEK.filter(([d]) => hours?.[d]?.length); return on.length ? on.map(([d, n]) => `${n.slice(0, 3)} ${hours[d].map(r => r.join('–')).join(', ')}`) : ['No opening hours yet']; };
+const WHERE = { video: ['Meeting link', 'https://meet.google.com/... or Zoom', 'Clients get it once the booking is confirmed.'], person: ['Address', 'Street, city', 'Clients get it once the booking is confirmed.'], '': ['Where or how', 'Optional', 'Clients get it once the booking is confirmed.'] };
+export const meetings = library({ kind: 'meeting', hash: 'meetings', title: 'Meeting types', noun: 'meeting type', hint: 'Clients see this, and its link is made from it.', none: 'No meeting types yet. Until you add one, clients type any day and time they like and you answer each request.',
+  intro: 'What clients can book, and when. They only see times that are free in your calendar, in their own time zone.',
+  actions: all => [h('a.btn', { href: '#/bookings' }, 'Open the calendar'), all.length > 0 && btn('Copy link to all', () => copy(publicUrl('/b/')))],
+  tools: x => x.def.show !== 'off' && named(btn('Copy link', () => copy(publicUrl('/b/' + slug(x.name))), '.small'), x.name),
+  fresh: () => ({ text: '', length: 30, place: 'video', where: '', colour: '#2563eb', hours: { 1: [['09:00', '17:00']], 2: [['09:00', '17:00']], 3: [['09:00', '17:00']], 4: [['09:00', '17:00']], 5: [['09:00', '17:00']] }, every: 30, buffer: 0, notice: 12, ahead: 30, perDay: 0, confirm: '', remind: 24, show: '' }),
+  thumb: ({ def }) => h('div.meetcard', { style: `--mark:${/^#\w{6}$/.test(def.colour) ? def.colour : '#2563eb'}` }, h('strong', null, `${def.length} min, ${MEETS[def.place ?? ''].toLowerCase()}`), h('p', null, def.confirm === 'auto' ? 'Confirmed at once for your clients' : 'You confirm each one', def.show === 'link' && '. Only with its link', def.show === 'off' && '. Switched off'), h('small', null, hoursText(def.hours).map(x => h('span', null, x)))),
+  editor(item, view) {
+    const { def } = item, rules = h('div.stack'); let timer, run = 0;
+    def.hours ??= {};
+    const draw = () => { clearTimeout(timer); timer = setTimeout(async () => {
+      const mine = ++run; let times, wrong;
+      try { times = (await api('POST', 'times/try', { id: item.id, def })).times; } catch (e) { wrong = e.message; }
+      if (mine !== run) return;
+      view.replaceChildren(h('p.muted', { style: 'padding:12px 16px 0' }, wrong ?? `${times.length} free ${times.length === 1 ? 'time' : 'times'} in the next ${def.ahead || 30} days. Try it: nothing is booked.`), wrong ? '' : h('div.trybook', null, booking({ source: { meetings: [{ id: item.id ?? 0, name: item.name || 'Your meeting', text: def.text, length: def.length, place: def.place, colour: def.colour, auto: def.confirm === 'auto' }], times: async () => times } })));
+    }, 250); };
+    const b = binder(def, draw), n = (key, label, hint) => b(key, label, { number: true, hint }), place = () => { const [label, placeholder, hint] = WHERE[def.place] ?? []; rules.replaceChildren(label ? b('where', label, { placeholder, hint }) : h('p.muted', null, 'They type the number you should call.')); };
+    place();
+    return { draw, fields: [b('text', 'Description', { rows: 3, placeholder: 'What you will go through together' }), h('div.grid2', null, n('length', 'Length in minutes'), b('colour', 'Colour in your calendar', { type: 'color' })),
+      f('How you meet', h('select', { value: def.place ?? '', onchange: e => { def.place = e.target.value; place(); draw(); } }, options({ ...MEETS, '': 'Something else' }))), rules,
+      h('h2', null, 'When you are open'), h('p.muted', null, `Your own time, ${zoneName(settings.timezone || 'UTC')}. Days off for everything are set under Bookings.`), weekHours(def.hours, draw),
+      h('h2', null, 'Room to breathe'), h('div.grid2', null, b('every', 'Start times', { number: true, options: { 10: 'Every 10 minutes', 15: 'Every 15 minutes', 20: 'Every 20 minutes', 30: 'Every half hour', 45: 'Every 45 minutes', 60: 'Every hour', 90: 'Every hour and a half', 120: 'Every 2 hours' } }), n('buffer', 'Break around it, in minutes'), n('notice', 'Shortest notice, in hours'), n('ahead', 'Bookable up to, in days'), n('perDay', 'Most a day', '0 means no limit')),
+      h('h2', null, 'What happens then'), b('confirm', 'When a client picks a time', { options: { '': 'It waits for your yes', auto: 'It is confirmed at once' }, hint: 'Visitors who are not signed in always wait for your yes, because anyone can type any email.' }), b('remind', 'Reminder by email', { number: true, options: { 0: 'None', 1: '1 hour before', 2: '2 hours before', 24: 'The day before', 48: '2 days before' } }),
+      b('show', 'Who can find it', { options: { '': 'Everyone who books a time', link: 'Only people with its link', off: 'Nobody, it is switched off' } })],
+      side: () => item.id && def.show !== 'off' && btn('Copy link', () => copy(publicUrl('/b/' + slug(item.name)))) };
+  } });
+
 const flip = (label, on, fn) => h('button.btn.small', { type: 'button', 'aria-pressed': String(on), onclick: e => { const x = fn(); e.target.setAttribute('aria-pressed', String(x)); } }, label);
 let asPhone = false, signedOut = false; // how the portal preview is shown, kept while you undo
 export const portals = library({ kind: 'portal', hash: 'portals', title: 'Client portals', noun: 'portal', intro: 'The area where clients sign in. Give it as many pages as you like, each with their forms, messages, payments and files, and your own banners, videos, text and web pages. The first portal is used at /portal; each one also has its own link.',
   fresh: () => ({ title: 'Welcome, {name}', welcome: '', pages: portalPages({}), design: { brand: settings.agency, logo: settings.logo || '', primary: settings.primary || '#dc2626', background: '#f4f4f2', font: settings.font || 'Inter', width: 900 } }), thumb: x => h('p', { style: `border-left:6px solid ${/^#\w{6}$/.test(x.def.design?.primary) ? x.def.design.primary : '#dc2626'};padding-left:12px` }, x.def.title.replace('{name}', 'Ada')),
   async editor(item, view) {
-    const { def } = item, [hs, fs, ws, forms] = await Promise.all([...['header', 'footer', 'widget'].map(k => api('GET', 'parts/' + k)), api('GET', 'forms')]);
+    const { def } = item, [hs, fs, ws, meetings, forms] = await Promise.all([...['header', 'footer', 'widget', 'meeting'].map(k => api('GET', 'parts/' + k)), api('GET', 'forms')]);
     def.design ??= {}; def.pages = portalPages(def); delete def.show; delete def.widgets;
-    const lists = { widgets: ws, forms: forms.filter(x => x.version && !x.archived) }, shown = Object.fromEntries(ws.map(w => [w.id, w.def])), box = h('div.stack'); let at = 0;
+    const lists = { widgets: ws, meetings, forms: forms.filter(x => x.version && !x.archived) }, shown = Object.fromEntries(ws.map(w => [w.id, w.def])), box = h('div.stack'); let at = 0;
     const pick = list => ({ '': 'None', ...Object.fromEntries(list.map(x => [x.id, x.name])) });
     // The real portal, with a made-up client, on what you have not saved yet
     const frame = h('iframe.tryframe', { title: 'The portal as a client sees it' }); let timer;
@@ -217,7 +257,7 @@ export async function pages(id) {
       : grid([['Page', x => h('a', { href: '#/pages/' + x.id }, x.title), x => x.title], ['Link', x => h('a', { href: page('p', x.slug), target: '_blank' }, '/p/' + x.slug)], ['Status', x => h('span', null, status(x), ' ', who(x)), x => x.published], ['Folder', x => x.folder, x => x.folder], ['', tools]], rows, none, fold.picked)); };
     show('Custom Pages', [layoutButton(() => fold.draw()), h('a.btn.primary', { href: '#/pages/new' }, 'New page')], h('p.muted', { style: 'margin:-10px 0 20px' }, 'Pages of your own next to your forms: a welcome, prices, a video or a contact page.'), fold.bar, list); fold.paint(); return fold.draw();
   }
-  const [hs, fs, forms] = await Promise.all([api('GET', 'parts/header'), api('GET', 'parts/footer'), api('GET', 'forms')]), lists = { widgets: ws, forms: forms.filter(usable), placing: PLACING }, pick = (first, list) => ({ ...first, ...Object.fromEntries(list.map(x => [x.id, x.name])) });
+  const [hs, fs, forms, meetings] = await Promise.all([api('GET', 'parts/header'), api('GET', 'parts/footer'), api('GET', 'forms'), api('GET', 'parts/meeting')]), lists = { widgets: ws, meetings, forms: forms.filter(usable), placing: PLACING }, pick = (first, list) => ({ ...first, ...Object.fromEntries(list.map(x => [x.id, x.name])) });
   const frame = h('iframe.tryframe', { title: 'The page as a visitor sees it' }), view = h('div.partview.live'), body = h('div.stack'); let lang = 'html', saved, timer;
   p.meta.blocks ??= [];
   // The real page, on what you have not saved yet

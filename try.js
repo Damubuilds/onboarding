@@ -1,6 +1,8 @@
 // Stands in for the server inside a builder's preview, so the real client pages run on unsaved work and nothing is stored or sent.
 import { problems, graded, isInput, clean, publicDef, watchOnly } from './rules.js';
 import { startPage, portalPages, pageParts } from './blocks.js';
+/** Free times come from your own calendar, also in a preview. Loaded only when asked: the page code needs a browser. */
+const api = async (...x) => (await import('./ui.js')).api(...x);
 
 const copy = x => JSON.parse(JSON.stringify(x));
 const stop = (text, status = 400) => { throw Object.assign(new Error(text), { status }); };
@@ -11,6 +13,7 @@ export function tryForm(source, look) {
   const S = { data: {}, files: [], status: 'draft', section: null, done: [], submitted: null, messages: [], shared: [] };
   const say = (text, files = []) => { S.messages.push({ id: S.messages.length + 1, kind: 'client', text: text || files.map(f => f.name).join(', '), files, at: new Date().toISOString() }); return { ok: true }; }, sent = [];
   return async (method, url, body, file) => {
+    if (url.startsWith('/api/times')) return api('GET', url);
     if (url === '/api/f/try') return { ...startPage(def), ...look, canResume: false, anonymous: false };
     if (url.endsWith('/start')) return { token: 'try' };
     const [, what = '', which] = /^\/api\/r\/try(?:\/(\w+))?(?:\/(.+))?$/.exec(url) ?? stop('This part does not run in the preview.');
@@ -28,7 +31,7 @@ export function tryForm(source, look) {
     if (what === 'messages') return copy({ messages: S.messages });
     if (what === 'read') return {};
     if (what === 'attach') { const f = { id: 'sent' + sent.length, name: file.name, size: file.size }; sent.push(f); return copy(f); }
-    if (what === 'book') return say(`Booking request: ${body.title || 'Call'}, ${body.date} ${body.time}.`);
+    if (what === 'book') { say(`Booking request: ${body.title || 'Call'}, ${body.at ? new Date(body.at).toLocaleString() : `${body.date} ${body.time}`}.`); return { ok: true, status: 'requested' }; }
     return stop(what === 'pay' ? 'This is a preview, so nothing is charged.' : 'This part does not run in the preview.');
   };
 }
@@ -37,6 +40,7 @@ const DAY = 864e5, ago = n => new Date(Date.now() - n * DAY).toISOString();
 /** state(): { def, look, forms, signedOut } as they are at that moment. */
 export const tryPortal = state => async (method, url, body) => {
   const { def, look, forms, signedOut } = state();
+  if (url.startsWith('/api/times')) return api('GET', url);
   if (url.startsWith('/api/portal/config')) return copy({ def: { design: def.design, signIn: def.signIn }, ...look, canEmail: true, register: true, support: '' });
   if (url.startsWith('/api/portal/me') && method === 'GET') {
     if (signedOut) stop('Sign in first.', 401);
@@ -52,6 +56,7 @@ export const tryPortal = state => async (method, url, body) => {
 /** state(): { p, design, look, visitor } as they are at that moment. */
 export const tryPage = state => async (method, url) => {
   const { p, design, look, visitor } = state(), { blocks = [], ...meta } = p.meta;
+  if (url.startsWith('/api/times')) return api('GET', url);
   if (!url.startsWith('/api/p/')) stop('This is a preview, so nothing is sent.');
   if (visitor && meta.who === 'clients') stop('This page is for clients. Sign in to see it.', 401);
   return copy({ title: p.title || 'Untitled page', css: p.css, js: p.js, meta, blocks, parts: pageParts(p.html), client: !visitor, design, language: look.language, ...look.parts });

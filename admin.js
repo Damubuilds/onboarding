@@ -8,8 +8,10 @@ import { lessonsPanel, modules } from './course.js';
 import { timeline, bars } from './charts.js';
 import { builder } from './builder.js';
 import { logoEditor } from './logo.js';
-import { headers, footers, widgets, portals, pages } from './studio.js';
+import { headers, footers, widgets, portals, pages, meetings } from './studio.js';
 import { inbox } from './inbox.js';
+import { bookings, bookWith, bookTag, bookingWhen, theirs, BOOKED } from './bookings.js';
+import './detail.js';
 import { scripts, payments, emailSettings, integrations, workflows, team, profile, general, sync } from './config.js';
 ['Inter', 'Space Mono'].forEach(useFont);
 
@@ -64,11 +66,11 @@ export const publicUrl = p => { const [, kind, k = ''] = p.split('/'); return se
 export const isAdmin = () => settings.me.role === 'admin';
 export const sure = async (title, text, label, fn) => { if (await confirmBox(title, text, label)) await fn(); };
 
-const tag = s => h(`span.tag.${s}`, null, STATUS[s]);
+export const tag = s => h(`span.tag.${s}`, null, STATUS[s]);
 export const who = r => r.company || r.name || r.email;
 export const empty = (text, action) => h('div.empty', null, h('p', null, text), action);
 export const table = (heads, rows, none) => rows.length ? h('div.tablewrap', null, h('table', null, h('thead', null, h('tr', null, heads.map(x => h(x.startsWith('#') ? 'th.num' : 'th', null, x.replace('#', ''))))), h('tbody', null, rows))) : h('div.panel', null, none);
-const feed = (events, named) => events.length ? h('ul.feed', null, events.map(e => h(`li.${e.kind}`, null, h('small', null, [named && who(e), { agency: 'You wrote', client: 'Client wrote' }[e.kind], when(e.at)].filter(Boolean).join(', ')), named && e.response_id ? h('a', { href: '#/submission/' + e.response_id }, e.text) : e.text))) : h('p.muted', null, 'Nothing yet.');
+export const feed = (events, named) => events.length ? h('ul.feed', null, events.map(e => h(`li.${e.kind}`, null, h('small', null, [named && who(e), { agency: 'You wrote', client: 'Client wrote' }[e.kind], when(e.at)].filter(Boolean).join(', ')), named && e.response_id ? h('a', { href: '#/submission/' + e.response_id, 'data-peek': 'submission:' + e.response_id }, e.text) : e.text))) : h('p.muted', null, 'Nothing yet.');
 export function pickFile(accept, fn, multiple) { const i = h('input', { type: 'file', accept, multiple, onchange: act(() => fn([...i.files])) }); i.click(); }
 /** Sends a file and returns its id. Bigger ones go in parts with their progress on screen; a part that fails is sent again. */
 let sending = 0;
@@ -154,7 +156,7 @@ export async function folders(kind, again, picked = new Set()) {
 /** Lets a row or card be dragged onto a folder chip, with everything else that is ticked. */
 export const dragRow = (fold, r) => ({ draggable: 'true', ondragstart: e => e.dataTransfer.setData('text/ids', [...new Set([r.id, ...fold.picked])].join(',')) });
 
-const exportBtns = path => [['CSV, plain text', 'csv'], ['Excel', 'xlsx']].map(([label, as]) => h('a.btn', { href: `/api/admin/export/${path}${path.includes('?') ? '&' : '?'}as=${as}` }, `Export ${label}`));
+export const exportBtns = path => [['CSV, plain text', 'csv'], ['Excel', 'xlsx']].map(([label, as]) => h('a.btn', { href: `/api/admin/export/${path}${path.includes('?') ? '&' : '?'}as=${as}` }, `Export ${label}`));
 
 // ── Shell ─────────────────────────────────────────────────────
 const ICON = { bell: 'M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 21h4', play: 'M3 4h18v16H3zM10 8.500v7l6-3.500z', chat: 'M3 4h18v13H10l-5 4v-4H3zM8 9h8M8 13h5', calendar: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4', sync: 'M4 12a8 8 0 0114-5l2-2v6h-6l2-2a5 5 0 00-9 3M20 12a8 8 0 01-14 5l-2 2v-6h6l-2 2a5 5 0 009-3', home: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', form: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3', inbox: 'M3 13l3-9h12l3 9v7H3zM3 13h5l2 3h4l2-3h5', users: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-7 7-7s7 3 7 7M16 3a4 4 0 010 8M22 21c0-3-1.500-5.500-4-6.500', folder: 'M3 5h6l2 3h10v12H3z', card: 'M2 5h20v14H2zM2 10h20', chart: 'M4 20V10M10 20V4M16 20v-8M22 20H2',
@@ -162,7 +164,7 @@ const ICON = { bell: 'M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 21h4', play: 'M3 4h18v16
 function icon(name) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'icon'); p.setAttribute('d', ICON[name]); s.append(p); return s; }
 const NAV = [
   ['Main menu', [['', 'Dashboard', 'home'], ['forms', 'My Forms', 'form'], ['guides', 'Visual Onboard', 'play'], ['submissions', 'Submissions', 'inbox'], ['inbox', 'Inbox', 'chat'], ['contacts', 'CRM / Contacts', 'users'], ['bookings', 'Bookings', 'calendar'], ['files', 'File Manager', 'folder'], ['payments', 'Payments', 'card'], ['analytics', 'Analytics', 'chart']]],
-  ['Builder tools', [['builder', 'Form Builder', 'pen'], ['surveys', 'Survey Builder', 'poll'], ['visual', 'Visual Onboard Builder', 'play'], ['portals', 'Portal Builder', 'door'], ['headers', 'Headers', 'top'], ['footers', 'Footers', 'foot'], ['widgets', 'Widgets', 'box'], ['pages', 'Custom Pages', 'page'], ['logo', 'Logo Editor', 'image']]],
+  ['Builder tools', [['builder', 'Form Builder', 'pen'], ['surveys', 'Survey Builder', 'poll'], ['visual', 'Visual Onboard Builder', 'play'], ['meetings', 'Booking Builder', 'calendar'], ['portals', 'Portal Builder', 'door'], ['headers', 'Headers', 'top'], ['footers', 'Footers', 'foot'], ['widgets', 'Widgets', 'box'], ['pages', 'Custom Pages', 'page'], ['logo', 'Logo Editor', 'image']]],
   ['Settings', [['scripts', 'Google Scripts', 'code', 1], ['email', 'Email Settings', 'mail', 1], ['integrations', 'Integrations', 'link', 1], ['sync', 'Airtable and Sheets', 'sync', 1], ['workflows', 'Workflows', 'flow', 1], ['team', 'Team', 'users', 1], ['settings', 'General Settings', 'gear', 1]]],
 ];
 const PARENT = { submission: 'submissions', contact: 'contacts', stats: 'forms' };
@@ -275,29 +277,29 @@ function createNew(only) {
 
 // ── Dashboard and analytics ───────────────────────────────────
 const change = (now, before, better = 1) => { if (!before) return h('small', null, now ? 'New in this period' : 'No change yet'); const p = Math.round((now - before) / before * 100); return h(`small${p * better > 0 ? '.up' : p ? '.down' : ''}`, null, p ? `${p > 0 ? 'Up' : 'Down'} ${Math.abs(p)}% on the period before` : 'Same as the period before'); };
-const stat = (label, value, note, href) => h(href ? 'a' : 'div', { href }, h('span', null, label), h('b', null, value), note);
+export const stat = (label, value, note, href) => h(href ? 'a' : 'div', { href }, h('span', null, label), h('b', null, value), note);
 const minutes = m => m == null ? 'None yet' : m < 1 ? 'Under 1 min' : m < 90 ? `${Math.round(m)} min` : m < 2880 ? `${(m / 60).toFixed(1)} hours` : `${Math.round(m / 1440)} days`;
 
 async function dashboard() {
   const d = await api('GET', 'dashboard'), n = s => d.counts[s] ?? 0;
-  const line = r => h('tr', null, h('td', null, h('a', { href: '#/submission/' + r.id }, who(r)), h('small', null, r.form)), h('td', null, tag(r.status)), h('td', null, when(r.submitted && r.status === 'submitted' ? r.submitted : r.updated)));
+  const line = r => h('tr', null, h('td', null, h('a', { href: '#/submission/' + r.id, 'data-peek': 'submission:' + r.id }, who(r)), h('small', null, r.form)), h('td', null, tag(r.status)), h('td', null, when(r.submitted && r.status === 'submitted' ? r.submitted : r.updated)));
   const todo = isAdmin() ? [[!settings.agency, 'Enter your company name', 'settings'], [!settings.me.email.includes('@'), 'Add your email, so you can sign in with it', 'profile'], [!settings.mailReady, 'Connect your Gmail, so invitations and alerts go out by email', 'scripts'], [!settings.notifyEmail && !settings.inboxEmail, 'Choose where alerts and messages are sent', 'email'], [!d.published, 'Publish a form', 'forms'], [!d.submissions, 'Invite your first client', 'contacts']].filter(x => x[0]) : [];
   show('Dashboard', null,
     todo.length > 0 && h('section.panel', { style: 'margin-bottom:18px' }, h('h2', null, 'Before you send your first form'), h('ul.statuses', null, todo.map(([, text, to]) => h('li', null, h('a', { href: '#/' + to }, text))))),
-    h('div.figures', null, stat('Forms', d.forms, h('small', null, 'Not archived'), '#/forms'), stat('Submissions', d.submissions, change(d.now.submitted, d.before.submitted), '#/submissions'), stat('Unread messages', d.inbox, h('small', null, 'In the inbox'), '#/inbox'), stat('Contacts', d.contacts, change(d.now.contacts, d.before.contacts), '#/contacts'), stat('Revenue, 30 days', d.now.revenue, h('small', null, `${d.before.revenue} the 30 days before`), '#/payments'), stat('Files stored', size(d.storage), settings.quotaMb > 0 && h('small', null, `of ${size(settings.quotaMb * 1048576)}`), '#/files')),
+    h('div.figures', null, stat('Forms', d.forms, h('small', null, 'Not archived'), '#/forms'), stat('Submissions', d.submissions, change(d.now.submitted, d.before.submitted), '#/submissions'), stat('Unread messages', d.inbox, h('small', null, 'In the inbox'), '#/inbox'), stat('Contacts', d.contacts, change(d.now.contacts, d.before.contacts), '#/contacts'), stat('Revenue, 30 days', d.now.revenue, h('small', null, `${d.before.revenue} in the 30 days before`), '#/payments'), stat('Files stored', size(d.storage), settings.quotaMb > 0 && h('small', null, `of ${size(settings.quotaMb * 1048576)}`), '#/files')),
     h('section.panel', null, h('h2', null, 'Quick actions'), h('div.row', null, btn('Invite a client', () => invite(), '.primary'), btn('Create a form', () => createNew('form')), h('a.btn', { href: '#/submissions' }, 'View submissions'), btn('Add a contact', () => editContact(undefined, id => { location.hash = '#/contact/' + id; })), h('a.btn', { href: '#/files' }, 'Manage files'), h('a.btn', { href: '#/pages/new' }, 'New page'))),
     h('div.cols', null, h('div', null,
       h('section.panel', null, h('h2', null, 'Submissions, last 30 days'), timeline(d.series, 'Submissions')),
       h('section.panel', null, h('h2', null, 'Waiting for your review'), d.waiting.length ? table(['Client', 'Status', 'Submitted'], d.waiting.map(line)) : h('p.muted', null, 'Nothing is waiting on you.')),
       h('section.panel', null, h('h2', null, 'Quiet for more than 7 days'), d.stale.length ? table(['Client', 'Status', 'Last activity'], d.stale.map(line)) : h('p.muted', null, 'No client has stalled.'))),
-    h('div', null, d.bookings?.length > 0 && h('section.panel', null, h('h2', null, 'Coming up'), h('ul.feed', null, d.bookings.map(b => h('li', null, h('small', null, `${bookingWhen(b.starts)}, ${BOOKED[b.status]}`, theirs(b) && `. ${theirs(b)}`), h('a', { href: '#/bookings' }, `${b.title}: ${who(b)}`))))), h('section.panel', null, h('h2', null, 'Where clients are'), h('ul.statuses', null, Object.entries(STATUS).map(([k, v]) => h('li', null, h('a', { href: '#/submissions/' + k }, v), h('b', null, n(k)))))), h('section.panel', null, h('h2', null, 'Recent activity'), feed(d.events, true)))));
+    h('div', null, d.bookings?.length > 0 && h('section.panel', null, h('h2', null, 'Coming up'), h('ul.feed', null, d.bookings.map(b => h('li', null, h('small', null, `${bookingWhen(b.starts)}, ${BOOKED[b.status]}`, theirs(b) && `. ${theirs(b)}`), h('button.clear', { type: 'button', 'data-peek': 'booking:' + b.id }, `${b.title}: ${who(b)}`))))), h('section.panel', null, h('h2', null, 'Where clients are'), h('ul.statuses', null, Object.entries(STATUS).map(([k, v]) => h('li', null, h('a', { href: '#/submissions/' + k }, v), h('b', null, n(k)))))), h('section.panel', null, h('h2', null, 'Recent activity'), feed(d.events, true)))));
 }
 async function analytics() {
   const forms = await api('GET', 'forms'), out = h('div'), days = h('select', { onchange: () => load() }, options({ 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days', 365: 'Last 12 months' })), form = h('select', { onchange: () => load() }, h('option', { value: '' }, 'All forms'), forms.map(x => h('option', { value: x.id }, x.title)));
   days.value = '30';
   const load = act(async () => {
     const a = await api('GET', `analytics?days=${days.value}&form=${form.value}`), rate = x => x.started ? Math.round(x.finished / x.started * 100) : 0;
-    out.replaceChildren(h('div.figures', null, stat('Views', a.now.views, change(a.now.views, a.before.views)), stat('Started', a.now.started, change(a.now.started, a.before.started)), stat('Submitted', a.now.submitted, change(a.now.submitted, a.before.submitted)), stat('Completion rate', percent(a.now.finished, a.now.started), change(rate(a.now), rate(a.before))), stat('Average time to submit', minutes(a.now.minutes), change(a.now.minutes, a.before.minutes, -1)), stat('Revenue', a.now.revenue, h('small', null, `${a.before.revenue} the period before`))),
+    out.replaceChildren(h('div.figures', null, stat('Views', a.now.views, change(a.now.views, a.before.views)), stat('Started', a.now.started, change(a.now.started, a.before.started)), stat('Submitted', a.now.submitted, change(a.now.submitted, a.before.submitted)), stat('Completion rate', percent(a.now.finished, a.now.started), change(rate(a.now), rate(a.before))), stat('Average time to submit', minutes(a.now.minutes), change(a.now.minutes, a.before.minutes, -1)), stat('Revenue', a.now.revenue, h('small', null, `${a.before.revenue} in the period before`))),
       h('section.panel', null, h('h2', null, 'Submissions per day'), timeline(a.series, 'Submissions')),
       h('section.panel', null, h('h2', null, 'By form'), grid([['Form', r => h('a', { href: '#/stats/' + r.id }, r.title), r => r.title], ['#Views', r => r.views, r => r.views], ['#Started', r => r.started, r => r.started], ['#Submitted', r => r.submitted, r => r.submitted]], a.forms, h('p.muted', null, 'No forms yet.'))));
   });
@@ -306,7 +308,7 @@ async function analytics() {
 }
 
 // ── Invitations ───────────────────────────────────────────────
-async function invite(contactId, formId) {
+export async function invite(contactId, formId) {
   const [contacts, forms] = await Promise.all([api('GET', 'contacts'), api('GET', 'forms')]);
   const ready = forms.filter(x => x.version && !x.archived);
   if (!ready.length) return toast('Publish a form first.', true);
@@ -351,7 +353,7 @@ async function inviteMany(ids) {
 }
 const localOnly = url => /\/\/(localhost|127\.)/.test(url) && h('p', { style: 'color:var(--bad)' }, 'This link only works on this computer until the app is hosted online.');
 /** guide: its title, when that is what the link opens. */
-function shareLink({ id, token }, c, guide) {
+export function shareLink({ id, token }, c, guide) {
   const url = publicUrl('/r/' + token), name = c.name?.split(' ')[0] || 'there';
   const [subject, body] = settings.templates[guide ? 'guide' : 'invite'].map(t => t.replaceAll('{{title}}', guide).replaceAll('{{name}}', name).replaceAll('{{link}}', url).replaceAll('{{agency}}', settings.agency));
   const from = fromPick(c.box);
@@ -370,7 +372,7 @@ async function submissions(status = '') {
   el.status.value = status;
   const fold = await folders('responses', () => submissions(), picked);
   let run = 0, timer, rows = [];
-  const paint = () => out.replaceChildren(grid([['Client', r => [h('a', { href: '#/submission/' + r.id, ...dragRow(fold, r) }, who(r)), h('small', null, r.email)], who], ['Form', r => [r.form, r.kind !== 'form' && h('small', null, TYPES[r.kind])], r => r.form], ['Folder', r => r.folder, r => r.folder], ['Status', r => [tag(r.status), r.paid ? h('span.tag.live', null, 'Paid') : null], r => r.status], ['#Sections done', r => `${r.done} of ${r.total}`, r => r.done / r.total], ['Submitted', r => when(r.submitted), r => r.submitted], ['Last activity', r => when(r.updated), r => r.updated], ['', r => h('div.row', null, named(btn('Copy link', () => copy(publicUrl('/r/' + r.token)), '.small'), `${who(r)}, ${r.form}`), h('a.btn.small', { href: `/api/admin/responses/${r.id}/pdf` }, 'PDF'))]], fold.only(rows),
+  const paint = () => out.replaceChildren(grid([['Client', r => [h('a', { href: '#/submission/' + r.id, 'data-peek': 'submission:' + r.id, ...dragRow(fold, r) }, who(r)), h('small', null, r.email)], who], ['Form', r => [r.form, r.kind !== 'form' && h('small', null, TYPES[r.kind])], r => r.form], ['Folder', r => r.folder, r => r.folder], ['Status', r => [tag(r.status), r.paid ? h('span.tag.live', null, 'Paid') : null], r => r.status], ['#Sections done', r => `${r.done} of ${r.total}`, r => r.done / r.total], ['Submitted', r => when(r.submitted), r => r.submitted], ['Last activity', r => when(r.updated), r => r.updated], ['', r => h('div.row', null, named(btn('Copy link', () => copy(publicUrl('/r/' + r.token)), '.small'), `${who(r)}, ${r.form}`), h('a.btn.small', { href: `/api/admin/responses/${r.id}/pdf` }, 'PDF'))]], fold.only(rows),
       empty(Object.values(el).some(i => i.value) ? 'Nothing matches these filters.' : 'No submissions yet. Invite your first client to get started.'), picked));
   fold.draw = paint;
   const load = act(async () => {
@@ -384,8 +386,10 @@ async function submissions(status = '') {
     h('div.filters', null, h('label', null, 'Search', el.q), h('label', null, 'Status', el.status), h('label', null, 'Type', el.kind), h('label', null, 'Form', el.form), h('label', null, 'Payment', el.paid), h('label', null, 'From', el.from), h('label', null, 'To', el.to)), fold.bar, bulk, out);
   await load();
 }
-const mailRows = mails => mails.length ? h('ul.feed', null, mails.map(m => h(['sent', 'waiting'].includes(m.status) ? 'li' : 'li.alert', null, h('small', null, `${{ sent: 'Sent', sending: 'Sending', waiting: 'Waits until email is set up', retrying: 'Will be tried again', failed: 'Failed' }[m.status]}, ${when(m.created)}`), m.subject, m.recipient && ` to ${m.recipient}`, m.error && h('small', null, m.error)))) : h('p.muted', null, 'No emails yet.');
+export const mailRows = mails => mails.length ? h('ul.feed', null, mails.map(m => h(['sent', 'waiting'].includes(m.status) ? 'li' : 'li.alert', null, h('small', null, `${{ sent: 'Sent', sending: 'Sending', waiting: 'Waits until email is set up', retrying: 'Will be tried again', failed: 'Failed' }[m.status]}, ${when(m.created)}`), m.subject, m.recipient && ` to ${m.recipient}`, m.error && h('small', null, m.error)))) : h('p.muted', null, 'No emails yet.');
 
+export const answerPanels = (r, c) => answers(r.def, r.data, r.files, c).map(s => h('section.panel.answers', null, h('h2', null, s.title), h('p.muted', null, `${s.rows.filter(x => x.answer).length} of ${s.rows.length} answered`),
+        h('dl', null, s.rows.map((x, i) => [x.group && x.group !== s.rows[i - 1]?.group && h('h3.groupname', null, x.group), h(x.answer ? 'div' : 'div.unanswered', null, h('dt', null, x.label), x.answer ? h('dd', null, x.q.type === 'file' ? r.files.filter(y => r.data[x.name].includes(y.id)).map(y => h('div', null, h('a', { href: fileUrl(y.id, r.token), target: '_blank', rel: 'noopener' }, y.name), ` ${size(y.size)}`)) : x.answer) : h('dd.none', null, 'No answer'))]))));
 async function submission(id) {
   const r = await api('GET', 'responses/' + id), c = r.contact, again = () => submission(id);
   const status = h('select', { value: r.status }, options(STATUS)), msg = h('textarea', { rows: 3, placeholder: 'The client sees this on their page' }), notes = h('textarea', { rows: 4, value: r.notes });
@@ -397,8 +401,7 @@ async function submission(id) {
   show({ title: who(c), trail: [...inFolder('responses', 'submissions', r.folder), [r.def.title]] }, [!watchOnly(r.def) && h('a.btn', { href: `/api/admin/responses/${id}/pdf` }, 'Download PDF'), !watchOnly(r.def) && btn('Email answers', mailIt), btn('Print', () => print()), btn('Invitation', () => shareLink(r, c, watchOnly(r.def) && r.def.title)), !watchOnly(r.def) && h('a.btn', { href: `/r/${r.token}#edit`, target: '_blank' }, 'Edit answers'), h('a.btn', { href: '/r/' + r.token, target: '_blank' }, 'Open client view')],
     h('div.cols', null, h('div.onlyanswered', null, !watchOnly(r.def) && h('label.check.noprint', { style: 'margin-bottom:14px' }, h('input', { type: 'checkbox', onchange: e => e.target.closest('div').classList.toggle('onlyanswered', !e.target.checked) }), 'Show unanswered questions'),
       watchOnly(r.def) && lessonsPanel(r.def.sections.map(lessonOf), { done: r.done, open: () => {}, cover: coverOf(r.def.course, r.def.sections.map(lessonOf)) }),
-      answers(r.def, r.data, r.files, c).map(s => h('section.panel.answers', null, h('h2', null, s.title), h('p.muted', null, `${s.rows.filter(x => x.answer).length} of ${s.rows.length} answered`),
-        h('dl', null, s.rows.map((x, i) => [x.group && x.group !== s.rows[i - 1]?.group && h('h3.groupname', null, x.group), h(x.answer ? 'div' : 'div.unanswered', null, h('dt', null, x.label), x.answer ? h('dd', null, x.q.type === 'file' ? r.files.filter(y => r.data[x.name].includes(y.id)).map(y => h('div', null, h('a', { href: fileUrl(y.id, r.token), target: '_blank', rel: 'noopener' }, y.name), ` ${size(y.size)}`)) : x.answer) : h('dd.none', null, 'No answer'))]))))),
+      answerPanels(r, c)),
     h('div', null,
       h('section.panel.stack', null, h('div.row', null, tag(r.status), h('span.muted', null, `${r.done.length} of ${r.def.sections.length} ${watchOnly(r.def) ? 'lessons' : 'sections'} done`)), h('p', null, h('a', { href: '#/contact/' + c.id }, c.name || c.email), h('br'), c.email.includes('@') && h('a', { href: 'mailto:' + c.email }, c.email)), h('p', null, h('a', { href: '#/inbox/' + c.id }, 'Open the conversation')), h('p.muted', null, r.submitted ? `Submitted ${when(r.submitted)}` : `Started ${when(r.created)}`, r.submitted && r.opened && `, ${minutes((new Date(r.submitted) - new Date(r.opened)) / 60000)} after opening`), r.zone && r.zone !== dates.zone && h('p.muted', null, `Times in their answers are their own: ${zoneName(r.zone)}`),
         f('Status', status, 'Changes requested reopens the form for the client.'), f('Message to the client', msg),
@@ -415,7 +418,7 @@ async function submission(id) {
 }
 
 /** Sends files to one client: into their dashboard or onto one of their forms. With a message they also hear about it. */
-function shareFiles(c, responses, response, done) {
+export function shareFiles(c, responses, response, done) {
   const input = h('input', { type: 'file', multiple: true, required: true }), where = h('select', { value: response ?? '' }, h('option', { value: '' }, 'Their dashboard, under Files'), responses.map(r => h('option', { value: r.id }, r.form))), text = h('textarea', { rows: 3, maxlength: 5000, placeholder: 'Optional' });
   const form = h('form.stack', { id: 'share', onsubmit: act(async () => {
     const ids = [], about = where.value; for (const x of input.files) ids.push((await api('POST', `contacts/${c.id}/files${about ? '?response=' + about : ''}`, null, x)).id);
@@ -424,8 +427,8 @@ function shareFiles(c, responses, response, done) {
   }) }, f('Files', input), f('Where the client finds them', where), f('Message', text, settings.mailReady ? 'With a message they get an email and see it in the conversation. Without one the files are just added.' : 'It shows in their conversation. Email is not connected.'));
   const d = dialog('Share files with ' + who(c), form, [h('button.btn.primary', { form: 'share' }, 'Share')]);
 }
-const fromWho = x => [x.who === 'agency' ? 'Shared by you' : x.who === 'client' ? 'Sent by the client' : 'Answer', x.form].filter(Boolean).join(', ');
-const takeBack = again => x => x.who === 'agency' && named(btn('Remove', () => sure('Remove this file?', `${x.name} moves to the trash in File Manager, and the client no longer sees it.`, 'Remove', async () => { await api('PATCH', 'files/' + x.id, { trashed: true }); await again(); }), '.small'), x.name);
+export const fromWho = x => [x.who === 'agency' ? 'Shared by you' : x.who === 'client' ? 'Sent by the client' : 'Answer', x.form].filter(Boolean).join(', ');
+export const takeBack = again => x => x.who === 'agency' && named(btn('Remove', () => sure('Remove this file?', `${x.name} moves to the trash in File Manager, and the client no longer sees it.`, 'Remove', async () => { await api('PATCH', 'files/' + x.id, { trashed: true }); await again(); }), '.small'), x.name);
 
 // ── Contacts ──────────────────────────────────────────────────
 function editContact(c = { tags: [], fields: {} }, done) {
@@ -456,8 +459,8 @@ async function contacts() {
   const q = h('input', { type: 'search', placeholder: 'Name, email, company, phone or custom field', oninput: () => draw() }), t = h('select', { onchange: () => draw() }, h('option', { value: '' }, 'Any tag'), tags.map(x => h('option', null, x))), from = h('select', { onchange: () => draw() }, h('option', { value: '' }, 'Any source'), [...new Set(all.map(sourceOf))].sort().map(x => h('option', null, x)));
   function draw() {
     rows = fold.only(all).filter(c => (!t.value || c.tags.includes(t.value)) && (!from.value || sourceOf(c) === from.value) && JSON.stringify([c.name, c.email, c.company, c.phone, Object.values(c.fields)]).toLowerCase().includes(q.value.toLowerCase())); const none = empty(all.length ? 'No contact matches.' : 'No contacts yet. Add one, or import a CSV or Excel file.');
-    out.replaceChildren(cards && rows.length ? cardList('div.people', rows, c => h('a', { href: '#/contact/' + c.id, ...dragRow(fold, c) }, fold.tick(c), h('span.avatar', null, (c.name || c.email).split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase()), h('div', null, h('strong', null, c.name || c.email), h('small', null, [c.company, c.email].filter(Boolean).join(', ')), h('div.row', null, c.tags.map(x => h('span.tag', null, x)), h('small', null, `${c.onboardings} ${c.onboardings === 1 ? 'form' : 'forms'} · ${sourceOf(c)}`)))))
-      : grid([['Contact', c => [h('a', { href: '#/contact/' + c.id }, c.name || c.email), h('small', null, c.email)], c => c.name || c.email], ['Company', c => c.company, c => c.company], ['Phone', c => c.phone], ['Tags', c => h('div.row', null, c.tags.map(x => h('span.tag', null, x)))], ['Source', sourceOf, sourceOf], ['Folder', c => c.folder, c => c.folder], ['Client login', c => c.login ? c.last_login ? `Signed in ${when(c.last_login)}` : 'Has a password' : 'Not set up', c => c.last_login ?? (c.login ? '1' : '')], ['#Forms', c => c.onboardings, c => c.onboardings], ['Added', c => when(c.created), c => c.created]], rows, none, fold.picked));
+    out.replaceChildren(cards && rows.length ? cardList('div.people', rows, c => h('a', { href: '#/contact/' + c.id, 'data-peek': 'contact:' + c.id, ...dragRow(fold, c) }, fold.tick(c), h('span.avatar', null, (c.name || c.email).split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase()), h('div', null, h('strong', null, c.name || c.email), h('small', null, [c.company, c.email].filter(Boolean).join(', ')), h('div.row', null, c.tags.map(x => h('span.tag', null, x)), h('small', null, `${c.onboardings} ${c.onboardings === 1 ? 'form' : 'forms'} · ${sourceOf(c)}`)))))
+      : grid([['Contact', c => [h('a', { href: '#/contact/' + c.id, 'data-peek': 'contact:' + c.id }, c.name || c.email), h('small', null, c.email)], c => c.name || c.email], ['Company', c => c.company, c => c.company], ['Phone', c => c.phone], ['Tags', c => h('div.row', null, c.tags.map(x => h('span.tag', null, x)))], ['Source', sourceOf, sourceOf], ['Folder', c => c.folder, c => c.folder], ['Client login', c => c.login ? c.last_login ? `Signed in ${when(c.last_login)}` : 'Has a password' : 'Not set up', c => c.last_login ?? (c.login ? '1' : '')], ['#Forms', c => c.onboardings, c => c.onboardings], ['Added', c => when(c.created), c => c.created]], rows, none, fold.picked));
   }
   show('CRM / Contacts', [layoutButton(draw), btn('Import contacts', importContacts), exportBtns('contacts'), btn('Add contact', () => editContact(undefined, id => { location.hash = '#/contact/' + id; }), '.primary')],
     h('div.filters', null, h('label', null, 'Search', q), h('label', null, 'Tag', t), h('label', null, 'Source', from)), fold.bar, many, out);
@@ -467,8 +470,8 @@ async function contact(id) {
   const c = await api('GET', 'contacts/' + id), real = c.email.includes('@');
   const loginLink = async () => { const url = publicUrl((await api('POST', `contacts/${id}/login`)).path); dialog('Sign-in link', h('div.stack', null, h('p', null, `Send this only to ${c.email}. It lets them choose a password for the client portal, works once and lasts 3 days.`), f('Link', h('input', { value: url, readonly: true, onfocus: e => e.target.select() })), localOnly(url)), [btn('Copy link', () => copy(url)), settings.mailReady && btn('Email it to them', async () => { await api('POST', `contacts/${id}/login`, { email: true }); toast(`Sign-in link sent to ${c.email}. It lasts one hour.`); await contact(id); }, '.primary')].filter(Boolean)); };
   show({ title: c.name || c.email, trail: inFolder('contacts', 'contacts', c.folder) }, [btn('Delete', () => sure('Delete this contact?', `${c.email} will be deleted for good.`, 'Delete for good', async () => { await api('DELETE', 'contacts/' + id); location.hash = '#/contacts'; }), '.danger'), real && btn('Portal sign-in link', loginLink), h('a.btn', { href: '#/inbox/' + id }, 'Message'), real && btn('Edit', () => editContact(c, () => contact(id))), real && btn('Invite', () => invite(c.id), '.primary')],
-    h('div.cols', null, h('div', null, h('section.panel', null, h('h2', null, 'Forms'), c.responses.length ? table(['Form', 'Status', 'Last activity'], c.responses.map(r => h('tr', null, h('td', null, h('a', { href: '#/submission/' + r.id }, r.form)), h('td', null, tag(r.status)), h('td', null, when(r.updated))))) : h('p.muted', null, 'Not invited to anything yet.')), h('section.panel', null, h('div.row', { style: 'margin-bottom:12px' }, h('h2', { style: 'margin:0;font-size:inherit' }, 'Bookings'), h('span.grow'), real && btn('Add booking', () => { bookFor = c.id; location.hash = '#/bookings'; }, '.small')), c.bookings.length ? table(['Booking', 'When', 'Status'], c.bookings.map(b => h('tr', null, h('td', null, b.title), h('td', null, bookingWhen(b.starts)), h('td', null, h(`span.tag.${BOOKTAG[b.status]}`, null, BOOKED[b.status]))))) : h('p.muted', null, 'No bookings yet.')),
-      c.payments.length > 0 && h('section.panel', null, h('h2', null, 'Payments'), table(['Amount', 'How', 'Status', 'Date'], c.payments.map(p => h('tr', null, h('td', null, h('a', { href: '#/submission/' + p.response_id }, p.text)), h('td', null, p.label), h('td', null, p.status), h('td', null, when(p.updated)))))),
+    h('div.cols', null, h('div', null, h('section.panel', null, h('h2', null, 'Forms'), c.responses.length ? table(['Form', 'Status', 'Last activity'], c.responses.map(r => h('tr', null, h('td', null, h('a', { href: '#/submission/' + r.id, 'data-peek': 'submission:' + r.id }, r.form)), h('td', null, tag(r.status)), h('td', null, when(r.updated))))) : h('p.muted', null, 'Not invited to anything yet.')), h('section.panel', null, h('div.row', { style: 'margin-bottom:12px' }, h('h2', { style: 'margin:0;font-size:inherit' }, 'Bookings'), h('span.grow'), real && btn('Add booking', () => bookWith(c.id), '.small')), c.bookings.length ? table(['Booking', 'When', 'Status'], c.bookings.map(b => h('tr', null, h('td', null, h('button.clear', { type: 'button', 'data-peek': 'booking:' + b.id }, b.title)), h('td', null, bookingWhen(b.starts)), h('td', null, bookTag(b))))) : h('p.muted', null, 'No bookings yet.')),
+      c.payments.length > 0 && h('section.panel', null, h('h2', null, 'Payments'), table(['Amount', 'How', 'Status', 'Date'], c.payments.map(p => h('tr', null, h('td', null, h('a', { href: '#/submission/' + p.response_id, 'data-peek': 'payment:' + p.id }, p.text)), h('td', null, p.label), h('td', null, p.status), h('td', null, when(p.updated)))))),
       h('section.panel', null, h('div.row', { style: 'margin-bottom:12px' }, h('h2', { style: 'margin:0;font-size:inherit' }, 'Files'), h('span.grow'), btn('Share files', () => shareFiles(c, c.responses, '', () => contact(id)), '.small')), c.files.length ? fileLibrary(c.files, fromWho, takeBack(() => contact(id))) : h('p.muted', null, 'Nothing yet. Files they upload in forms or send in messages land here, sorted by type.')),
       h('section.panel', null, h('h2', null, 'Activity'), feed(c.events))),
       h('div', null, h('section.panel.answers', null, h('h2', null, 'Details'), h('dl', null, [['Email', c.email], ['Company', c.company], ['Phone', c.phone], ['Tags', c.tags.join(', ')], ['Came from', sourceOf(c)], ['Added', when(c.created)], ['Client portal', c.login ? `Has a password${c.last_login ? `, last signed in ${when(c.last_login)}` : ''}` : 'No password yet'], ...Object.entries(c.fields)].filter(x => x[1]).map(([k, v]) => [h('dt', null, k), h('dd', null, v)]))), h('section.panel', null, h('h2', null, 'Emails sent'), mailRows(c.mails)))));
@@ -487,7 +490,7 @@ async function forms(_, kind) {
   function draw() {
     const rows = fold.only(all).filter(x => x.title.toLowerCase().includes(q.value.toLowerCase()) && (state.value === 'archived' ? x.archived : !x.archived && (!state.value || (state.value === 'live') === x.version > 0))).sort((a, b) => sort.value === 'title' ? a.title.localeCompare(b.title) : sort.value === 'submitted' ? b.submitted - a.submitted : b.updated.localeCompare(a.updated));
     out.replaceChildren(asCards[kind] ? h('div.formcards', null, rows.map(x => h('article', { style: `--accent:${/^#[0-9a-f]{6}$/i.test(x.colour) ? x.colour : '#dc2626'}`, ...dragRow(fold, x) }, kind === 'guide' && h('a.cardcover', { href: '#/form/' + x.id, tabindex: '-1', 'aria-hidden': 'true', style: safeUrl(x.cover) ? `background-image:url("${safeUrl(x.cover).replace(/["\\]/g, encodeURIComponent)}")` : null }), h('div.row', null, fold.tick(x), label(x), x.kind === 'survey' && h('span.tag', null, 'Survey'), x.folder && h('span.tag', null, x.folder)), h('h2', null, h('a', { href: '#/form/' + x.id }, x.title)), h('p.muted', null, openPath(x)), h('p', null, `${x.submitted} ${kind === 'guide' ? 'finished' : 'submitted'}, ${x.started} started, ${x.views} views`), h('small.muted', null, `${x.sections} ${kind === 'guide' ? 'lesson' : 'section'}${x.sections === 1 ? '' : 's'}, edited ${when(x.updated)}`), tools(x))), h('button.add', { type: 'button', onclick: () => createNew(kind ?? 'form') }, `Create a new ${noun}`))
-      : grid([[TYPES[kind ?? 'form'], x => [h('a', { href: '#/form/' + x.id }, x.title), h('small', null, `${x.sections} ${kind === 'guide' ? 'lessons' : 'sections'}, edited ${when(x.updated)}`)], x => x.title], ['Status', label], ['Folder', x => x.folder, x => x.folder], ['#Views', x => x.views, x => x.views], ['#Started', x => x.started, x => x.started], ['#Submitted', x => x.submitted, x => x.submitted], ['', tools]], rows, empty(all.length ? `No ${noun} matches.` : `No ${noun}s yet.`, btn(`New ${noun}`, () => createNew(kind ?? 'form'), '.primary')), fold.picked));
+      : grid([[TYPES[kind ?? 'form'], x => [h('a', { href: '#/form/' + x.id }, x.title), h('small', null, `${x.sections} ${kind === 'guide' ? 'lesson' : 'section'}${x.sections === 1 ? '' : 's'}, edited ${when(x.updated)}`)], x => x.title], ['Status', label], ['Folder', x => x.folder, x => x.folder], ['#Views', x => x.views, x => x.views], ['#Started', x => x.started, x => x.started], ['#Submitted', x => x.submitted, x => x.submitted], ['', tools]], rows, empty(all.length ? `No ${noun} matches.` : `No ${noun}s yet.`, btn(`New ${noun}`, () => createNew(kind ?? 'form'), '.primary')), fold.picked));
   }
   for (const i of [q, state, sort]) i.addEventListener('input', draw);
   show({ survey: 'Survey Builder', guide: 'Visual Onboard' }[kind] ?? 'My Forms', [layoutButton(draw, asCards, kind), btn(kind === 'guide' ? 'From a sheet or JSON' : 'From a spreadsheet', () => sheetImport({ kind }, async list => {
@@ -550,19 +553,11 @@ async function files() {
   const inTrash = () => folder.value === '/trash', doAll = async action => { await api('POST', 'files/bulk', { ids: [...picked], action }); toast({ trash: 'Moved to trash', restore: 'Restored', delete: 'Deleted' }[action]); await files(); }, onAll = (action, label, cls = '') => btn(label, () => doAll(action), '.small' + cls);
   const all = await api('GET', 'files'), out = h('div'), picked = new Set(), bulk = h('div.row.bulk', { hidden: true }), fold = await folders('files', files, Object.assign(picked, { changed: () => { bulk.hidden = !picked.size; bulk.replaceChildren(h('strong', null, `${picked.size} ticked`), ...inTrash() ? [onAll('restore', 'Restore'), btn('Delete for good', () => sure('Delete these files?', `${picked.size} files will be deleted for good.`, 'Delete for good', () => doAll('delete')), '.small.danger')] : [onAll('trash', 'Move to trash', '.danger')]); } })), dirs = await api('GET', 'folders/files'), used = all.reduce((a, x) => a + x.size, 0), quota = settings.quotaMb * 1048576;
   const q = h('input', { type: 'search', placeholder: 'File or client name' }), kind = h('select', null, ['All types', ...FILE_KINDS].map(x => h('option', null, x))), folder = h('select', null, options({ '': 'Files', '/trash': 'Trash' })), sort = h('select', null, options({ created: 'Newest', name: 'Name', size: 'Largest' }));
-  const open = x => {
-    const name = h('input', { value: x.name }), dir = h('select', { value: x.folder }, h('option', { value: '' }, 'No folder'), dirs.map(y => h('option', null, y))), src = fileUrl(x.id, x.token), k = kindOf(x.name);
-    const save = async body => { await api('PATCH', 'files/' + x.id, body); d.close(); await files(); };
-    const d = dialog(x.name, h('div.stack', null, k === 'Images' ? h('img', { src, alt: '', style: 'max-width:100%;max-height:340px;justify-self:center' }) : k === 'Videos' ? h('video', { src, controls: true, style: 'width:100%' }) : k === 'Audio' ? h('audio', { src, controls: true, style: 'width:100%' }) : /\.pdf$/i.test(x.name) ? h('iframe.preview', { src, title: x.name }) : null,
-      h('p.muted', null, `${size(x.size)}, added ${when(x.created)}${x.client_id ? `, ${x.who === 'agency' ? 'shared with' : 'from'} ${x.company || x.client}. Private to you and this client.` : '. Anyone with its link can view it.'}`), h('div.grid2', null, f('Name', name), f('Folder', dir))),
-    x.trashed ? [btn('Delete for good', () => sure('Delete this file?', `${x.name} will be deleted for good.`, 'Delete for good', async () => { await api('DELETE', 'files/' + x.id); d.close(); await files(); }), '.danger'), btn('Restore', () => save({ trashed: false }), '.primary')]
-      : [btn('Move to trash', () => save({ trashed: true }), '.danger'), h('a.btn', { href: src, download: x.name }, 'Download'), !x.client_id && btn('Copy link', () => copy(publicUrl(src))), btn('Save', () => save({ name: name.value, folder: dir.value }), '.primary')].filter(Boolean));
-  };
   function draw() {
     const trash = folder.value === '/trash', rows = (trash ? all : fold.only(all)).filter(x => !!x.trashed === trash && (kind.value === 'All types' || kindOf(x.name) === kind.value) && `${x.name} ${x.client ?? ''} ${x.company ?? ''}`.toLowerCase().includes(q.value.toLowerCase())).sort((a, b) => sort.value === 'size' ? b.size - a.size : sort.value === 'name' ? a.name.localeCompare(b.name) : b.created.localeCompare(a.created));
     const none = empty(trash ? 'Trash is empty.' : all.length ? 'No file matches.' : 'No files yet. Client uploads appear here too.');
-    out.replaceChildren(cards && rows.length ? cardList('div.filegrid', rows, x => h('button', { type: 'button', onclick: () => open(x), ...dragRow(fold, x) }, fold.tick(x), h('div.thumb', null, kindOf(x.name) === 'Images' ? h('img', { src: fileUrl(x.id, x.token), alt: '', loading: 'lazy' }) : x.name.split('.').pop().slice(0, 5).toUpperCase()), h('span', null, x.name, h('small', null, `${x.company || x.client || 'Library'}, ${size(x.size)}`))))
-      : grid([['Name', x => h('button.clear', { type: 'button', onclick: () => open(x) }, x.name), x => x.name], ['From', x => x.company || x.client || 'Library'], ['Folder', x => x.folder], ['#Size', x => size(x.size), x => x.size], ['Added', x => when(x.created), x => x.created]], rows, none, fold.picked));
+    out.replaceChildren(cards && rows.length ? cardList('div.filegrid', rows, x => h('button', { type: 'button', 'data-peek': 'file:' + x.id, ...dragRow(fold, x) }, fold.tick(x), h('div.thumb', null, kindOf(x.name) === 'Images' ? h('img', { src: fileUrl(x.id, x.token), alt: '', loading: 'lazy' }) : x.name.split('.').pop().slice(0, 5).toUpperCase()), h('span', null, x.name, h('small', null, `${x.company || x.client || 'Library'}, ${size(x.size)}`))))
+      : grid([['Name', x => h('button.clear', { type: 'button', 'data-peek': 'file:' + x.id }, x.name), x => x.name], ['From', x => x.company || x.client || 'Library'], ['Folder', x => x.folder], ['#Size', x => size(x.size), x => x.size], ['Added', x => when(x.created), x => x.created]], rows, none, fold.picked));
   }
   fold.rows = all.filter(x => !x.trashed); fold.draw = draw;
   for (const i of [q, kind, folder, sort]) i.addEventListener('input', draw);
@@ -574,48 +569,9 @@ async function files() {
   fold.paint(); draw();
 }
 
-// ── Bookings ──────────────────────────────────────────────────
-const BOOKED = { requested: 'Requested', confirmed: 'Confirmed', declined: 'Declined', cancelled: 'Cancelled', done: 'Done' }, BOOKTAG = { requested: 'submitted', confirmed: 'live', declined: 'changes', cancelled: 'changes', done: '' };
-/** Booking times are your own wall-clock time, so they are shown as written, never shifted by time zone. */
-const bookingWhen = s => new Date(s + 'Z').toLocaleString(undefined, { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-/** The same moment on the client's clock, when it differs from yours. */
-const theirs = (b, starts = b.starts) => { const at = b.zone && starts ? wallIn(momentIn(starts, zone()), b.zone) : starts; return at === starts ? '' : `${bookingWhen(at)} in ${zoneName(b.zone)}`; };
-const today = () => new Date().toLocaleDateString('en-CA', { timeZone: dates.zone || undefined }); // your own day, not the one in London
-let month, asCalendar = true, bookFor = null; // bookFor: the contact whose page asked for a new booking
-async function bookings() {
-  month ??= today().slice(0, 7);
-  const [{ bookings: all }, people] = await Promise.all([api('GET', 'bookings'), api('GET', 'contacts')]), fold = await folders('bookings', bookings), out = h('div');
-  const editBooking = (b = { contact_id: bookFor ?? '', title: '', starts: today() + 'T10:00', minutes: 60, status: 'confirmed', notes: '' }) => {
-    const v = { ...b }, input = (k, label, x) => f(label, h('input', { value: v[k] ?? '', oninput: e => { v[k] = e.target.value; }, ...x }));
-    const tell = check('Email the client about this', {}), also = h('p.muted'), clock = () => { const x = theirs(b, v.starts); also.textContent = x && `For the client: ${x}`; also.hidden = !x; }; clock();
-    const d = dialog(b.id ? 'Booking' : 'New booking', h('div.stack', null,
-      b.id ? h('p', null, h('strong', null, who(b)), ' ', h('small.muted', null, b.email)) : f('Client', h('select', { required: true, value: v.contact_id, onchange: e => { v.contact_id = Number(e.target.value); } }, h('option', { value: '' }, 'Choose a contact'), people.filter(c => c.email.includes('@')).map(c => h('option', { value: c.id }, `${c.name || c.email}${c.company ? ', ' + c.company : ''}`)))),
-      input('title', 'What it is', { placeholder: 'Kick-off call' }), h('div.grid2', null, f(`Date and time, ${zoneName(zone())}`, h('input', { type: 'datetime-local', value: v.starts, required: true, onchange: e => { v.starts = e.target.value; clock(); } })), input('minutes', 'Length in minutes', { type: 'number', min: 5 })),
-      also, f('Status', h('select', { value: v.status, onchange: e => { v.status = e.target.value; } }, options(BOOKED)), settings.mailReady ? 'Confirm or decline to tell the client.' : 'Email is not set up, so tell the client yourself.'), f('Notes', h('textarea', { rows: 3, value: v.notes, oninput: e => { v.notes = e.target.value; } })), settings.mailReady && tell,
-      b.response_id && h('a', { href: '#/submission/' + b.response_id }, 'Open the form it came from')),
-    [b.id && btn('Delete', () => sure('Delete this booking?', 'It will be deleted for good. The client is not told.', 'Delete for good', async () => { await api('DELETE', 'bookings/' + b.id); d.close(); await bookings(); }), '.danger'),
-      btn('Save', async () => { const r = await api(b.id ? 'PUT' : 'POST', 'bookings' + (b.id ? '/' + b.id : ''), { ...v, minutes: Number(v.minutes), tell: tell.querySelector('input').checked }); d.close(); toast(r.clashes?.length ? `Saved. It overlaps with ${r.clashes.map(x => x.title).join(', ')}.` : r.told ? 'Booking saved, client emailed' : 'Booking saved', r.clashes?.length > 0); await bookings(); }, '.primary')].filter(Boolean));
-  };
-  const chipOf = b => h('button.booking', { type: 'button', class: 'booking ' + b.status, title: theirs(b) || null, onclick: () => editBooking(b), ...dragRow(fold, b) }, h('b', null, b.starts.slice(11, 16)), ' ', who(b));
-  function draw() {
-    const rows = fold.only(all);
-    if (!asCalendar) return out.replaceChildren(grid([['Client', b => h('button.clear', { type: 'button', onclick: () => editBooking(b) }, who(b)), who], ['Booking', b => b.title, b => b.title], ['When', b => [bookingWhen(b.starts), theirs(b) && h('small', null, theirs(b))], b => b.starts], ['#Minutes', b => b.minutes, b => b.minutes], ['Status', b => h(`span.tag.${BOOKTAG[b.status]}`, null, BOOKED[b.status]), b => b.status], ['Folder', b => b.folder, b => b.folder]], rows, empty('No bookings yet. Add one, or set a date question under Finish in a form.'), fold.picked));
-    const first = new Date(month + '-01T00:00Z'), pad = (first.getUTCDay() + 6) % 7, days = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate(), now = today();
-    const shift = n => { const d = new Date(first); d.setUTCMonth(d.getUTCMonth() + n); month = d.toISOString().slice(0, 7); draw(); };
-    out.replaceChildren(h('div.row', { style: 'margin-bottom:10px' }, btn('Previous', () => shift(-1), '.small'), h('h2', { style: 'margin:0' }, first.toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })), btn('Next', () => shift(1), '.small'), btn('Today', () => { month = now.slice(0, 7); draw(); }, '.small.quiet')),
-      h('div.cal', null, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => h('b.dow', null, x)), Array.from({ length: pad }, () => h('div.day.off')),
-        Array.from({ length: days }, (_, i) => { const day = `${month}-${String(i + 1).padStart(2, '0')}`; return h(day === now ? 'div.day.today' : 'div.day', null, h('span.num', null, i + 1), rows.filter(b => b.starts.startsWith(day)).sort((a, b) => a.starts.localeCompare(b.starts)).map(chipOf)); })));
-  }
-  fold.rows = all; fold.draw = draw;
-  const waiting = all.filter(b => b.status === 'requested').length;
-  show('Bookings', [h('button.btn', { type: 'button', onclick: e => { asCalendar = !asCalendar; e.target.textContent = asCalendar ? 'Show as list' : 'Show as calendar'; draw(); } }, asCalendar ? 'Show as list' : 'Show as calendar'), exportBtns('bookings'), btn('New booking', () => editBooking(), '.primary')],
-    waiting > 0 && h('p.notice', null, `${waiting} ${waiting === 1 ? 'request waits' : 'requests wait'} for you to confirm or decline.`), fold.bar, out);
-  fold.paint(); draw(); if (bookFor) { editBooking(); bookFor = null; }
-}
-
 // ── Router ────────────────────────────────────────────────────
 const lastForm = async (kind = 'form') => { const [latest] = (await api('GET', 'forms')).filter(x => x.kind === kind && !x.archived); if (latest) location.replace('#/form/' + latest.id); else { await forms('', kind === 'form' ? undefined : kind); createNew(kind); } };
-const VIEWS = { '': dashboard, inbox, submissions, submission, contacts, contact, bookings, sync, forms: () => forms(), surveys: () => forms('', 'survey'), guides: () => forms('', 'guide'), builder: () => lastForm(), visual: () => lastForm('guide'), stats, files, analytics, payments,
+const VIEWS = { '': dashboard, inbox, meetings, submissions, submission, contacts, contact, bookings, sync, forms: () => forms(), surveys: () => forms('', 'survey'), guides: () => forms('', 'guide'), builder: () => lastForm(), visual: () => lastForm('guide'), stats, files, analytics, payments,
   portals, headers, footers, widgets, pages, scripts, email: emailSettings, integrations, workflows, team, profile, settings: general, form: id => builder(app, id), logo: () => logoEditor(show) };
 let drawing = Promise.resolve(), turn = 0;
 /** One screen at a time: a slow one that is left halfway must not land on top of the next. */

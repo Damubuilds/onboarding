@@ -1,7 +1,8 @@
 // Messages between a client and the agency, drawn the same on the form, in the portal and on pages.
 import { h, api, toast, when, field, textOn, inLines, icon, dialog, size, fileUrl, tool, trying, nudge, alertsOn } from './ui.js';
-import { linesOf, zoneName } from './rules.js';
+import { linesOf } from './rules.js';
 import { t } from './lang.js';
+import { bookingBlock } from './book.js';
 import { page } from './site.js';
 
 const chip = f => h('a.filechip', { href: fileUrl(f.id, f.token), target: '_blank', rel: 'noopener' }, icon('clip'), h('span', null, f.name), h('small', null, size(f.size)));
@@ -71,20 +72,6 @@ export function live(base, list, us, max) {
   return L;
 }
 
-/** Asks for a time. visitor: nobody is signed in, so it also asks who they are. old: the booking to move. */
-export function askTime(url, visitor, done, old) {
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone, now = new Date(), today = new Date(now - now.getTimezoneOffset() * 6e4).toISOString().slice(0, 10), err = h('p.err', { role: 'alert' });
-  const input = (label, name, type, extra) => h('div.q', null, h('label', { for: 'bk-' + name }, label), h('input', { id: 'bk-' + name, name, type, ...extra }));
-  const box = h('form', { id: 'askTime', onsubmit: async e => {
-    e.preventDefault(); const b = d.querySelector('.primary'); b.disabled = true; err.textContent = '';
-    try { await api(old ? 'PUT' : 'POST', url, { ...Object.fromEntries(new FormData(box)), zone, page: document.title }); d.close(); toast(t('Request sent. We will confirm the time.')); await done?.(); }
-    catch (x) { err.textContent = x.message; b.disabled = false; }
-  } }, visitor && h('div.two', null, input(t('Your name'), 'name', 'text', { autocomplete: 'name', required: true }), input(t('Email'), 'email', 'email', { autocomplete: 'email', required: true })), visitor && h('input.vh', { name: 'website', tabindex: '-1', autocomplete: 'off', 'aria-hidden': 'true' }),
-  h('div.two', null, input(t('Date'), 'date', 'date', { min: today, required: true }), input(t('Time'), 'time', 'time', { required: true }), h('div.q', null, h('label', { for: 'bk-minutes' }, t('Length')), h('select', { id: 'bk-minutes', name: 'minutes', value: String(old?.minutes ?? 30) }, [15, 30, 45, 60, 90].map(n => h('option', { value: n }, t('{n} min', { n })))))),
-  h('p.help', { style: 'margin-top:8px' }, t('Your own time, {zone}.', { zone: zoneName(zone) })), !old && input(t('What is it about?'), 'title', 'text', { maxlength: 120 }), h('div.q', null, h('label', { for: 'bk-notes' }, t('Anything we should prepare?')), h('textarea', { id: 'bk-notes', name: 'notes', rows: 3, maxlength: 2000 })), err);
-  const d = dialog(old ? `${t('Move')}: ${old.title}` : t('Book a time'), box, [h('button.btn.primary', { form: 'askTime' }, t('Ask for this time'))]);
-}
-
 /** For visitors who are not signed in. What they send lands in the inbox as a new conversation. */
 let made = 0; // a page can hold several of these, and each box needs its own id
 export function contactForm(q) {
@@ -102,7 +89,7 @@ export function contactForm(q) {
   return box;
 }
 /** Any content block of a page, a portal, or the start and end of a form. */
-export const content = (list, ctx) => inLines(list, q => q.type === 'contact' ? h('div.q.block', null, contactForm(q)) : q.type === 'form' ? formBlock(q) : field(q, { data: {}, client: {}, ...ctx }));
+export const content = (list, ctx) => inLines(list, q => q.type === 'contact' ? h('div.q.block', null, contactForm(q)) : q.type === 'booking' ? bookingBlock(q) : q.type === 'form' ? formBlock(q) : field(q, { data: {}, client: {}, ...ctx }));
 const FILL = { tint: ['color-mix(in srgb, var(--primary) 9%, #fff)', '#1b1b1a'], main: ['var(--primary)', 'var(--on-primary)'], dark: ['#1b1b1a', '#fff'] };
 /** The blocks of a custom page: each line its own band across the screen, which looks as its first block says. */
 export function bands(list, ctx) {

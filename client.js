@@ -3,7 +3,8 @@ import { groupOf, isInput, isCourse, watchOnly, answered, hiddenNames, openSecti
 import { links, headerBar, footerBar, brand as logo } from './parts.js';
 import { t, setLang, lang } from './lang.js';
 import { API, page, key as keyOf } from './site.js';
-import { live, askTime, content } from './messages.js';
+import { live, content } from './messages.js';
+import { askTime } from './book.js';
 import { lessonOf, coverOf } from './blocks.js';
 import { hero, tabs, upNext, glance, layout, lessonsPanel, labelOf, length, countText, askText } from './course.js';
 

@@ -19,14 +19,17 @@ export const FIELDS = {
   widget: [HEAD, ['widget', 'Saved widget', { from: 'widgets', number: true, hint: 'Make and edit these under Widgets.' }]],
   form: [HEAD, ['text', 'Text', { rows: 2 }], ['slug', 'Form', { from: 'forms' }], ['buttonLabel', 'Button text', { placeholder: 'Start' }], ['inside', 'Show the form right here instead of a button', { type: 'checkbox' }]],
   contact: [HEAD, ['text', 'Text', { rows: 2 }]],
+  booking: [HEAD, ['text', 'Text', { rows: 2 }], ['meeting', 'What they can book', { from: 'meetings', none: 'Let them choose', number: true, hint: 'Make and edit these in the Booking Builder.' }]],
   rating: [['low', 'Words at the low end'], ['high', 'Words at the high end']], matrix: [['columns', 'Columns', { list: true }]],
 };
 const { group, ...CONTENT } = BLOCKS; // eslint-disable-line no-unused-vars
 export { CONTENT };
 /** Parts of a portal that show the signed-in client their own things. */
 export const PLACES = { dashboard: 'Dashboard: what to do next, numbers and news', library: 'Library: visual onboard cards and the list of forms', guides: 'Visual onboards, as cards', forms: 'Forms and surveys, as a list', messages: 'Messages with you', bookings: 'Their bookings, with a way to ask for one', payments: 'Their payments', files: 'Their files, with upload', profile: 'Their details and password' };
-export const PORTAL_BLOCKS = { ...PLACES, ...CONTENT, form: 'Link to a form' };
-export const PAGE_BLOCKS = { ...CONTENT, form: 'Form', contact: 'Message form' };
+export const PORTAL_BLOCKS = { ...PLACES, ...CONTENT, form: 'Link to a form', booking: 'Book a time, with your free times' };
+export const PAGE_BLOCKS = { ...CONTENT, form: 'Form', contact: 'Message form', booking: 'Book a time, with your free times' };
+/** How a meeting happens. */
+export const MEETS = { '': 'We will tell you', video: 'Video call', phone: 'Phone call', person: 'In person' };
 
 const COLOURS = { '': 'None', tint: 'Light shade of your main colour', main: 'Your main colour', dark: 'Dark', own: 'The colour below' };
 /** How a line of a custom page sits on the screen. Kept on its first block. */

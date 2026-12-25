@@ -34,7 +34,7 @@ export async function inbox(id) {
   timer = setTimeout(check, 20000);
 }
 
-function conversation(c, again) {
+export function conversation(c, again) {
   const text = h('textarea', { rows: 4, maxlength: 5000, 'aria-label': 'Your reply', placeholder: `Write to ${c.name || c.email}`, onkeydown: e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) e.target.form.requestSubmit(); } });
   const files = [], chips = h('div.filechips'), draw = () => chips.replaceChildren(...files.map(x => h('span.filechip', null, icon('clip'), h('span', null, x.name), h('button', { type: 'button', 'aria-label': 'Leave out ' + x.name, onclick: () => { files.splice(files.indexOf(x), 1); draw(); api('PATCH', 'files/' + x.id, { trashed: true }).catch(() => {}); } }, '×'))));
   const attach = btn('Attach files', () => pickFile('', async list => { for (const x of list) { files.push(await api('POST', `contacts/${c.id}/files?draft`, null, x)); draw(); } }, true));

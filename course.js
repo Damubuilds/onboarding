@@ -3,7 +3,7 @@ import { h, rich, safeUrl, crumbs, when, icon } from './ui.js';
 import { t } from './lang.js';
 import { TYPES, STATUS } from './rules.js';
 
-export const length = m => { m = Math.round(Number(m) || 0); return !m ? '' : m < 60 ? t('{n} min', { n: m }) : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+export const length = m => { m = Math.round(Number(m) || 0); return !m ? '' : m < 60 ? t('{n} min', { n: m }) : `${Math.floor(m / 60)}h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}m` : ''}`; };
 const sum = list => list.reduce((a, s) => a + (Number(s.minutes) || 0), 0);
 /** A form that only asks questions has sections, not lessons. */
 const asks = lessons => lessons.length > 0 && lessons.every(s => s.kind === 'Questions'), noun = lessons => asks(lessons) ? 'Sections' : 'Lessons';
