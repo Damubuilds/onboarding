@@ -90,7 +90,7 @@ function undoable(now, open) {
 function library(it) {
   const { kind, hash, title, noun, intro, fresh, thumb, editor, none, hint = 'Only you see this.', tools, actions } = it;
   return async id => {
-    const all = await api('GET', 'parts/' + kind), item = id === 'new' ? { name: '', def: fresh() } : all.find(x => x.id === Number(id)), again = () => library(it)();
+    const all = await api('GET', 'parts/' + kind), item = id === 'new' ? { name: '', def: fresh(all) } : all.find(x => x.id === Number(id)), again = () => library(it)();
     if (!item) { const fold = await folders(kind, again), list = h('div'); fold.rows = all; fold.draw = () => list.replaceChildren(fold.only(all).length ? h('div.partlist', null, fold.only(all).map(x => h('article.panel', dragRow(fold, x), h('div.partview', { inert: true }, thumb(x)), h('div.row', null, fold.tick(x), h('a', { href: `#/${hash}/${x.id}` }, h('strong', null, x.name)), x.folder && h('span.tag', null, x.folder), h('span.grow'), h('a.btn.small', { href: `#/${hash}/${x.id}` }, 'Edit'), tools?.(x),
         named(btn('Duplicate', async () => { await api('POST', 'parts/' + kind, { name: copyName(x.name, all.map(y => y.name)), def: x.def }); await again(); }, '.small'), x.name),
         named(btn('Delete', () => sure(`Delete this ${noun}?`, `"${x.name}" disappears from every form and page that uses it.`, 'Delete for good', async () => { await api('DELETE', `parts/${kind}/${x.id}`); await again(); }), '.small.danger'), x.name))))) : h('div.panel', null, empty(all.length ? `Nothing in this folder.` : kind === 'portal' ? 'Clients see the standard portal at /portal. Make your own to change its pages and look.' : none ?? `No ${noun}s yet.`, h('a.btn.primary', { href: `#/${hash}/new` }, `New ${noun}`))));
@@ -110,7 +110,8 @@ function library(it) {
 }
 
 export const headers = library({ kind: 'header', hash: 'headers', title: 'Headers', noun: 'header', intro: 'Make a header once and use it on any form, page or portal.',
-  fresh: () => ({ brand: settings.agency, logo: settings.logo || '', links: [], slots: { logo: 'left', menu: 'right', button: 'right' }, background: '#ffffff', colour: '#1b1b1a', height: 72, logoHeight: 44 }), thumb: x => headerBar(x.def),
+  tools: x => x.def.everywhere ? h('span.tag.live', null, 'On every page') : named(btn('Show everywhere', async () => { await api('POST', 'parts/header', { id: x.id, name: x.name, def: { ...x.def, everywhere: true } }); toast('This header is now on every form, page and portal'); await headers(); }, '.small'), x.name),
+  fresh: all => ({ everywhere: !all.some(x => x.def.everywhere), brand: settings.agency, logo: settings.logo || '', links: [], slots: { logo: 'left', menu: 'right', button: 'right' }, background: '#ffffff', colour: '#1b1b1a', height: 72, logoHeight: 44 }), thumb: x => headerBar(x.def),
   editor({ def }, view) {
     def.links ??= []; def.slots ??= {};
     let moving; const selects = {};
@@ -122,17 +123,18 @@ export const headers = library({ kind: 'header', hash: 'headers', title: 'Header
       view.replaceChildren(bar, h('p.muted', { style: 'margin-top:12px' }, 'Drag the logo, menu or button to the left, centre or right.'));
     };
     const b = binder(def, draw);
-    return { draw, fields: [b('brand', 'Name, shown when there is no logo'), b('logo', 'Logo link', { placeholder: '/files/... or https://' }), b.file('logo', 'Upload a logo', 'image/*'), h('div.grid2', null, b('logoHeight', 'Logo height', { number: true }), b('height', 'Header height', { number: true }), b('background', 'Background', { type: 'color' }), b('colour', 'Text colour', { type: 'color' })),
+    return { draw, fields: [b('everywhere', 'Show on every form, page and portal', { type: 'checkbox' }), h('small.muted', null, 'Live as soon as you save, no need to publish forms again. A form or page can still pick another header, or none, in its design settings.'), b('brand', 'Name, shown when there is no logo'), b('logo', 'Logo link', { placeholder: '/files/... or https://' }), b.file('logo', 'Upload a logo', 'image/*'), h('div.grid2', null, b('logoHeight', 'Logo height', { number: true }), b('height', 'Header height', { number: true }), b('background', 'Background', { type: 'color' }), b('colour', 'Text colour', { type: 'color' })),
       h('h2', null, 'Positions'), h('div.grid3', null, Object.entries(ITEMS).map(([k, label]) => f(label, selects[k] = h('select', { value: def.slots[k] ?? 'left', onchange: e => place(k, e.target.value) }, options(Object.fromEntries(SLOTS.map(s => [s, { left: 'Left', center: 'Centre', right: 'Right' }[s]]))))))),
       h('h2', null, 'Menu'), rowList(def.links, linkRow(draw), draw, 'Menu item', () => ({ label: '', url: '' })), h('h2', null, 'Button'), h('div.grid2', null, b('buttonLabel', 'Button text'), b('buttonUrl', 'Button link', { placeholder: 'https://' }))] };
   } });
 
 export const footers = library({ kind: 'footer', hash: 'footers', title: 'Footers', noun: 'footer', intro: 'Columns, contact details, social links and copyright, reused wherever you need them.',
-  fresh: () => ({ columns: [{ title: 'About', text: '', links: [] }], contact: { title: 'Contact', email: settings.supportEmail ?? '' }, social: {}, copyright: `© {year} ${settings.agency || ''}`.trim(), background: '#1b1b1a', colour: '#ffffff' }), thumb: x => footerBar(x.def),
+  tools: x => x.def.everywhere ? h('span.tag.live', null, 'On every page') : named(btn('Show everywhere', async () => { await api('POST', 'parts/footer', { id: x.id, name: x.name, def: { ...x.def, everywhere: true } }); toast('This footer is now on every form, page and portal'); await footers(); }, '.small'), x.name),
+  fresh: all => ({ everywhere: !all.some(x => x.def.everywhere), columns: [{ title: 'About', text: '', links: [] }], contact: { title: 'Contact', email: settings.supportEmail ?? '' }, social: {}, copyright: `© {year} ${settings.agency || ''}`.trim(), background: '#1b1b1a', colour: '#ffffff' }), thumb: x => footerBar(x.def),
   editor({ def }, view) {
     def.columns ??= []; def.contact ??= {}; def.social ??= {};
     const draw = () => view.replaceChildren(footerBar(def)), b = binder(def, draw), c = binder(def.contact, draw), s = binder(def.social, draw);
-    return { draw, fields: [h('div.grid2', null, b('background', 'Background', { type: 'color' }), b('colour', 'Text colour', { type: 'color' })), h('h2', null, 'Columns'), rowList(def.columns, x => { x.links ??= []; const k = binder(x, draw); return h('div.stack', null, k('title', 'Heading'), k('text', 'Text', { rows: 2 }), rowList(x.links, linkRow(draw), draw, 'Link', () => ({ label: '', url: '' }))); }, draw, 'Column', () => ({ title: '', text: '', links: [] })),
+    return { draw, fields: [b('everywhere', 'Show on every form, page and portal', { type: 'checkbox' }), h('div.grid2', null, b('background', 'Background', { type: 'color' }), b('colour', 'Text colour', { type: 'color' })), h('h2', null, 'Columns'), rowList(def.columns, x => { x.links ??= []; const k = binder(x, draw); return h('div.stack', null, k('title', 'Heading'), k('text', 'Text', { rows: 2 }), rowList(x.links, linkRow(draw), draw, 'Link', () => ({ label: '', url: '' }))); }, draw, 'Column', () => ({ title: '', text: '', links: [] })),
       h('h2', null, 'Contact'), c('title', 'Heading'), c('address', 'Address', { rows: 2 }), h('div.grid2', null, c('phone', 'Phone'), c('email', 'Email')), h('h2', null, 'Social links'), h('div.grid2', null, SOCIAL.map(x => s(x, x, { placeholder: 'https://' }))), b('copyright', 'Copyright', { hint: '{year} becomes the current year.' })] };
   } });
 
@@ -199,10 +201,10 @@ export const portals = library({ kind: 'portal', hash: 'portals', title: 'Client
     const { def } = item, [hs, fs, ws, meetings, forms] = await Promise.all([...['header', 'footer', 'widget', 'meeting'].map(k => api('GET', 'parts/' + k)), api('GET', 'forms')]);
     def.design ??= {}; def.pages = portalPages(def); delete def.show; delete def.widgets;
     const lists = { widgets: ws, meetings, forms: forms.filter(x => x.version && !x.archived) }, shown = Object.fromEntries(ws.map(w => [w.id, w.def])), box = h('div.stack'); let at = 0;
-    const pick = list => ({ '': 'None', ...Object.fromEntries(list.map(x => [x.id, x.name])) });
+    const pick = list => ({ '': `The one shown everywhere: ${list.find(x => x.def.everywhere)?.name ?? 'none yet'}`, none: 'None', ...Object.fromEntries(list.map(x => [x.id, x.name])) });
     // The real portal, with a made-up client, on what you have not saved yet
     const frame = h('iframe.tryframe', { title: 'The portal as a client sees it' }); let timer;
-    window.tryApi = tryPortal(() => ({ def, forms: lists.forms, signedOut, look: lookOf(def.design, (kind, id) => (kind === 'header' ? hs : fs).find(x => x.id === Number(id))?.def, shown, settings.language) }));
+    window.tryApi = tryPortal(() => ({ def, forms: lists.forms, signedOut, look: lookOf(def.design, (kind, id) => { const list = kind === 'header' ? hs : fs; return (list.find(x => x.id === Number(id)) ?? list.find(x => x.def.everywhere))?.def; }, shown, settings.language) }));
     const follow = () => { const id = frame.contentWindow.location.hash.slice(1), i = def.pages.findIndex(p => p.id === id); if (i >= 0 && i !== at) { at = i; paint(); } };
     frame.addEventListener('load', () => frame.contentWindow.addEventListener('hashchange', follow));
     const refresh = () => { const w = frame.contentWindow; if (!w) return; if (w.tryAgain) { if (w.location.hash.slice(1) !== def.pages[at].id) w.history.replaceState(null, '', '#' + def.pages[at].id); w.tryAgain(); } else frame.src = `${page('portal', 'try')}&${Date.now()}#${def.pages[at].id}`; };
@@ -261,7 +263,7 @@ export async function pages(id) {
   const frame = h('iframe.tryframe', { title: 'The page as a visitor sees it' }), view = h('div.partview.live'), body = h('div.stack'); let lang = 'html', saved, timer;
   p.meta.blocks ??= [];
   // The real page, on what you have not saved yet
-  window.tryApi = tryPage(() => ({ p, visitor: asVisitor, design: { brand: settings.agency, logo: settings.logo, primary: p.meta.primary || settings.primary, background: p.meta.background || '#ffffff', font: settings.font }, look: lookOf(p.meta, (kind, x) => (kind === 'header' ? hs : fs).find(y => y.id === Number(x))?.def, live, settings.language) }));
+  window.tryApi = tryPage(() => ({ p, visitor: asVisitor, design: { brand: settings.agency, logo: settings.logo, primary: p.meta.primary || settings.primary, background: p.meta.background || '#ffffff', font: settings.font }, look: lookOf(p.meta, (kind, id) => { const list = kind === 'header' ? hs : fs; return (list.find(x => x.id === Number(id)) ?? list.find(x => x.def.everywhere))?.def; }, live, settings.language) }));
   const refresh = () => { const w = frame.contentWindow; if (!w) return; if (w.tryAgain) w.tryAgain(); else frame.src = `${page('p', 'try')}&${Date.now()}`; };
   const draw = () => { undo.later(); clearTimeout(timer); timer = setTimeout(refresh, frame.src ? 300 : 0); };
   view.classList.toggle('phone', asPhone);
@@ -275,7 +277,7 @@ export async function pages(id) {
     },
     Design() {
       const m = binder(p.meta, draw);
-      return [h('div.grid2', null, m('background', 'Background', { type: 'color', value: '#ffffff' }), m('primary', 'Main colour', { type: 'color', value: settings.primary || '#dc2626' })), m('width', 'Content width in pixels', { number: true, placeholder: '900', hint: '480 to 1200' }), m('showTitle', 'Show the page title at the top', { type: 'checkbox' }), h('div.grid2', null, m('header', 'Header', { options: pick({ '': 'Your logo or name', none: 'None' }, hs) }), m('footer_id', 'Footer', { options: pick({ '': 'None' }, fs) })),
+      return [h('div.grid2', null, m('background', 'Background', { type: 'color', value: '#ffffff' }), m('primary', 'Main colour', { type: 'color', value: settings.primary || '#dc2626' })), m('width', 'Content width in pixels', { number: true, placeholder: '900', hint: '480 to 1200' }), m('showTitle', 'Show the page title at the top', { type: 'checkbox' }), h('div.grid2', null, m('header', 'Header', { options: pick({ '': hs.some(x => x.def.everywhere) ? `The one shown everywhere: ${hs.find(x => x.def.everywhere).name}` : 'Your logo or name', none: 'None' }, hs) }), m('footer_id', 'Footer', { options: pick({ '': fs.some(x => x.def.everywhere) ? `The one shown everywhere: ${fs.find(x => x.def.everywhere).name}` : 'None', none: 'None' }, fs) })),
         h('p.muted', null, 'Width, spacing and background are set on each block, under Content. Same line puts up to three beside each other.')];
     },
     Settings() {

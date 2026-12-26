@@ -23,9 +23,9 @@ const whoAreYou = () => [h('div.two', null, input(t('Your name'), 'name', 'text'
 const notesBox = () => h('div.q', null, h('label', { for: 'bk-notes' }, t('Anything we should prepare?')), h('textarea', { id: 'bk-notes', name: 'notes', rows: 3, maxlength: 2000 }));
 
 /** url: where it is sent. visitor: nobody is signed in, so it also asks who they are. old: the booking to move. only: the id of the one meeting to offer.
- *  source: { meetings, times(id) } in place of the server, for the preview. */
-export function booking({ url, visitor, old, only, source, done }) {
-  const box = h('div.booker', { 'aria-live': 'polite' }), get = source ?? { meetings: null, times: async id => (await api('GET', `/api/times/${id}${old ? '?not=' + old.id : ''}`)).times };
+ *  source: { meetings, times(id) } in place of the server, for the preview. mine: their bookings, shown in the same calendar. */
+export function booking({ url, visitor, old, only, source, done, mine }) {
+  const box = h(mine ? 'div.booker.wide' : 'div.booker', { 'aria-live': 'polite' }), get = source ?? { meetings: null, times: async id => (await api('GET', `/api/times/${id}${old ? '?not=' + old.id : ''}`)).times };
   let list = [], meeting, times, month, day;
   const draw = (...x) => box.replaceChildren(...x.flat(Infinity).filter(Boolean)), problem = (e, again) => draw(h('p.err', { role: 'alert' }, e.message), h('button.btn', { type: 'button', onclick: again }, t('Try again')));
   const send = async (form, body, title) => {
@@ -54,19 +54,20 @@ export function booking({ url, visitor, old, only, source, done }) {
     meeting = m; draw(h('p.notetext', { role: 'status' }, t('Looking for free times')));
     try { times = await get.times(m.id); } catch (e) { return problem(e, () => choose(m)); }
     if (!times.some(x => dayOf(new Date(x)) === day)) day = times.length ? dayOf(new Date(times[0])) : null;
+    if (mine) day ??= dayOf(new Date());
     month = (day ?? dayOf(new Date())).slice(0, 7); pickTime();
   }
   function pickTime(move) {
-    const by = Object.groupBy(times, x => dayOf(new Date(x))), first = new Date(month + '-01T00:00'), week = new Intl.Locale(navigator.language), starts = ((week.getWeekInfo?.() ?? week.weekInfo)?.firstDay ?? 1) % 7, pad = (first.getDay() - starts + 7) % 7, days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
-    const months = times.map(x => dayOf(new Date(x)).slice(0, 7)), go = n => { const d = new Date(first); d.setMonth(d.getMonth() + n); month = dayOf(d).slice(0, 7); day = Object.keys(by).find(x => x.startsWith(month)) ?? day; pickTime(n < 0 ? 'before' : 'after'); };
+    const by = Object.groupBy(times, x => dayOf(new Date(x))), own = Object.groupBy(mine ?? [], b => dayOf(new Date(b.starts))), first = new Date(month + '-01T00:00'), week = new Intl.Locale(navigator.language), starts = ((week.getWeekInfo?.() ?? week.weekInfo)?.firstDay ?? 1) % 7, pad = (first.getDay() - starts + 7) % 7, days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+    const months = [...Object.keys(by), ...Object.keys(own)].map(x => x.slice(0, 7)), go = n => { const d = new Date(first); d.setMonth(d.getMonth() + n); month = dayOf(d).slice(0, 7); day = Object.keys({ ...by, ...own }).sort().find(x => x.startsWith(month)) ?? day; pickTime(n < 0 ? 'before' : 'after'); };
     const step = (n, label, id, on) => h('button.btn.icon', { type: 'button', 'data-go': id, 'aria-label': label, disabled: !on, onclick: () => go(n) }, icon(n < 0 ? 'back' : 'next'));
-    draw(h('div.chosen', { style: `--mark:${meeting.colour}` }, h('strong', null, old?.title ?? meeting.name), h('small', null, facts(meeting)), meeting.text && h('p', null, meeting.text)), list.length > 1 && !only && !old && back(pickOne),
-      !times.length ? h('p.notetext', null, t('There are no free times right now.')) : h('div.slots', null, h('div', null,
+    draw(mine && list.length > 1 && h('div.kinds', { role: 'group', 'aria-label': t('What would you like to book?') }, list.map(m => h('button', { type: 'button', style: `--mark:${m.colour}`, 'aria-pressed': String(m.id === meeting.id), onclick: () => choose(m) }, m.name))), h('div.chosen', { style: `--mark:${meeting.colour}` }, h('strong', null, old?.title ?? meeting.name), h('small', null, facts(meeting)), meeting.text && h('p', null, meeting.text)), list.length > 1 && !only && !old && !mine && back(pickOne),
+      !times.length && !mine ? h('p.notetext', null, t('There are no free times right now.')) : h('div.slots', null, h('div', null,
         h('div.monthrow', null, step(-1, t('Previous month'), 'before', months.some(x => x < month)), h('b', { 'aria-live': 'polite' }, first.toLocaleDateString(lang(), { month: 'long', year: 'numeric' })), step(1, t('Next month'), 'after', months.some(x => x > month))),
         h('div.monthgrid', null, Array.from({ length: 7 }, (_, i) => h('span', { 'aria-hidden': 'true' }, new Date(2024, 0, 7 + starts + i).toLocaleDateString(lang(), { weekday: 'short' }))), Array.from({ length: pad }, () => h('i')),
-          Array.from({ length: days }, (_, i) => { const d = `${month}-${two(i + 1)}`, n = by[d]?.length; return h('button', { type: 'button', 'data-day': d, disabled: !n, 'aria-pressed': String(d === day), 'aria-label': `${longDay(d + 'T12:00')}${n ? `, ${t('{n} free times', { n })}` : ''}`, onclick: () => { day = d; pickTime(d); } }, i + 1); })),
+          Array.from({ length: days }, (_, i) => { const d = `${month}-${two(i + 1)}`, n = by[d]?.length, b = own[d]; return h('button', { type: 'button', 'data-day': d, class: [!n && 'none', d === dayOf(new Date()) && 'today'].filter(Boolean).join(' ') || null, disabled: !n && !b, 'aria-pressed': String(d === day), 'aria-label': `${longDay(d + 'T12:00')}${n ? `, ${t('{n} free times', { n })}` : ''}${b ? `, ${t('Your bookings')}: ${b.map(x => x.title).join(', ')}` : ''}`, onclick: () => { day = d; pickTime(d); } }, h('span', null, i + 1), mine && n > 0 && !b && h('small', null, t('{n} free', { n })), b && h('small.mine', null, b[0].title)); })),
         h('p.help', null, t('Your own time, {zone}.', { zone: zoneName(zone) }))),
-      h('div', null, h('b', null, longDay(day + 'T12:00')), h('div.timelist', null, (by[day] ?? []).map(x => h('button.btn', { type: 'button', onclick: () => confirm(x) }, clock(x)))))), other());
+      h('div', null, h('b', null, longDay(day + 'T12:00')), (own[day] ?? []).map(b => h('p.planned', null, icon('cal'), h('span', null, h('strong', null, `${clock(b.starts)} ${b.title}`), h('small', null, t(b.status))))), mine && !by[day] && h('p.notetext', null, t('No free times on this day.')), h('div.timelist', null, (by[day] ?? []).map(x => h('button.btn', { type: 'button', onclick: () => confirm(x) }, clock(x)))))), other());
     if (move) (box.querySelector(`[data-day="${move}"], [data-go="${move}"]:not(:disabled)`) ?? box.querySelector('[data-day]:not(:disabled)'))?.focus();
   }
   function confirm(at) {
@@ -80,7 +81,7 @@ export function booking({ url, visitor, old, only, source, done }) {
     draw(h('p.notetext', { role: 'status' }, t('Looking for free times'))); const wanted = old ? old.meeting : only;
     if (old && !wanted) return ask(); // it was made without a meeting type
     try { list = get.meetings ?? (await api('GET', '/api/times' + (wanted ? '?id=' + wanted : ''))).meetings; } catch (e) { return problem(e, open); }
-    if (!list.length) ask(); else if (list.length === 1) await choose(list[0]); else pickOne();
+    if (!list.length) ask(); else if (list.length === 1 || mine) await choose(list[0]); else pickOne();
   }
   open(); return box;
 }

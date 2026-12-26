@@ -28,6 +28,10 @@ export { CONTENT };
 export const PLACES = { dashboard: 'Dashboard: what to do next, numbers and news', library: 'Library: visual onboard cards and the list of forms', guides: 'Visual onboards, as cards', forms: 'Forms and surveys, as a list', messages: 'Messages with you', bookings: 'Their bookings, with a way to ask for one', payments: 'Their payments', files: 'Their files, with upload', profile: 'Their details and password' };
 export const PORTAL_BLOCKS = { ...PLACES, ...CONTENT, form: 'Link to a form', booking: 'Book a time, with your free times' };
 export const PAGE_BLOCKS = { ...CONTENT, form: 'Form', contact: 'Message form', booking: 'Book a time, with your free times' };
+/** People beside the host of a visual onboard. */
+export const GUESTS = { '': 'Guest host', featured: 'Featured' };
+/** What clients can tell about themselves under My details: [key, label, input type, autocomplete]. Kept with the contact under these names. */
+export const DETAILS = [['Job title', 'Job title', 'text', 'organization-title'], ['Website', 'Website', 'url', 'url'], ['Industry', 'Industry', 'text', 'off'], ['Address', 'Street address', 'text', 'street-address'], ['City', 'City', 'text', 'address-level2'], ['State', 'State or region', 'text', 'address-level1'], ['Postcode', 'Postcode', 'text', 'postal-code'], ['Country', 'Country', 'text', 'country-name'], ['Preferred contact', 'Best way to reach you', ['Email', 'Phone', 'Text message', 'Messages here']], ['Time zone', 'Time zone', 'text', 'off'], ['LinkedIn', 'LinkedIn', 'url', 'off'], ['Instagram', 'Instagram', 'text', 'off']];
 /** How a meeting happens. */
 export const MEETS = { '': 'We will tell you', video: 'Video call', phone: 'Phone call', person: 'In person' };
 

@@ -67,13 +67,13 @@ async function start() {
   document.title = [f.title, f.design.brand].filter(Boolean).join(' | ');
   const err = h('p.err', { role: 'alert' });
   const input = (label, name, type, autocomplete, required) => h('div.q', null, h('label', { for: name }, label, required && h('span.req', null, t(' Required'))), h('input', { id: name, name, type, autocomplete, required }));
-  const look = isCourse(f), blocks = f.blocks.length > 0 && h('div.blocks', null, content(f.blocks, { widgets: parts.widgets })), top = topBar(f, f.design), known = me && !f.anonymous;
+  const locked = i => !!f.course.inOrder && i > 0, look = isCourse(f), blocks = f.blocks.length > 0 && h('div.blocks', null, content(f.blocks, { widgets: parts.widgets })), top = topBar(f, f.design), known = me && !f.anonymous;
   const minutes = f.sections.reduce((a, s) => a + s.minutes, 0);
   const book = look && safeUrl(f.course.booking);
   const form = h('form.card.q', { onsubmit: async e => {
         e.preventDefault();
         const btn = e.target.querySelector('.primary'); btn.disabled = true; err.textContent = '';
-        try { location.href = page('r', (await (known ? api('POST', '/api/portal/start', { slug: key }) : api('POST', `/api/f/${key}/start`, Object.fromEntries(new FormData(e.target))))).token); }
+        try { const { token } = await (known ? api('POST', '/api/portal/start', { slug: key }) : api('POST', `/api/f/${key}/start`, Object.fromEntries(new FormData(e.target)))); location.href = page('r', token) + (chosen ? '#s=' + encodeURIComponent(chosen) : ''); }
         catch (x) { err.textContent = x.message; btn.disabled = false; }
       } },
       look && h('h2', null, t('Start here')), h('ul.facts', { style: 'margin-top:0' },
@@ -88,11 +88,11 @@ async function start() {
         if (!email.reportValidity()) return;
         try { await api('POST', `/api/f/${key}/resume`, { email: email.value }); toast(t('If you already started, your link is on its way to that email.')); } catch (x) { toast(x.message, true); }
       } }, t('Email me my existing link')), h('button.btn.primary', null, t(known && me.begun ? 'Continue' : 'Start'))));
-  const image = coverOf(f.course, f.sections);
-  if (!look) return render(top, h('main', null, h('div.page', null, trail([f.title])), h('div.page.paper', null, image ? [hero({ title: f.title, label: labelOf(f.course), meta: [countText(f.sections), length(minutes)].filter(Boolean).join(' · '), image, slim: true }), f.description && h('p.lead', { style: 'margin:0 0 24px' }, f.description)] : pageTitle(f.title, f.description, labelOf(f.course)), blocks, form), h('div.page', null, f.sections.length > 1 && lessonsPanel(f.sections, { cover: image }), footer(f.design))));
-  const go = () => { const name = document.getElementById('name'); if (name) { form.scrollIntoView({ block: 'center' }); name.focus({ preventScroll: true }); } else form.requestSubmit(); };
-  render(top, layout([trail([f.title]), hero({ title: f.title, label: labelOf(f.course), meta: [countText(f.sections), length(minutes), f.course.host].filter(Boolean).join(' · '), image, play: go, playLabel: t('Start') }), blocks, form, tabs({ ...f, lessons: f.sections }, { cover: image }), footer(f.design)],
-    [glance(f.course, f.sections), lessonsPanel(f.sections, { cover: image })]));
+  const image = coverOf(f.course, f.sections); let chosen; // the lesson or section they pressed
+  const from1 = i => { chosen = f.sections[i].id; go(); }, go = () => { const name = document.getElementById('name'); if (name && !name.value) { form.scrollIntoView({ block: 'center' }); name.focus({ preventScroll: true }); toast(t('Tell us who you are, then it opens.')); } else form.requestSubmit(); };
+  if (!look) return render(top, h('main', null, h('div.page', null, trail([f.title])), h('div.page.paper', null, image ? [hero({ title: f.title, label: labelOf(f.course), meta: [countText(f.sections), length(minutes)].filter(Boolean).join(' · '), image, slim: true }), f.description && h('p.lead', { style: 'margin:0 0 24px' }, f.description)] : pageTitle(f.title, f.description, labelOf(f.course)), blocks, form), h('div.page', null, f.sections.length > 1 && lessonsPanel(f.sections, { cover: image, done: [], open: from1 }), footer(f.design))));
+  render(top, layout([trail([f.title]), hero({ title: f.title, label: labelOf(f.course), meta: [countText(f.sections), length(minutes), f.course.host].filter(Boolean).join(' · '), image, play: () => { chosen = null; go(); }, playLabel: t('Start') }), blocks, form, tabs({ ...f, lessons: f.sections }, { cover: image, done: [], open: from1, locked }), footer(f.design)],
+    [glance(f.course, f.sections), lessonsPanel(f.sections, { cover: image, done: [], open: from1, locked })]));
 }
 
 // ── Saving ────────────────────────────────────────────────────
@@ -151,7 +151,7 @@ const act = fn => async e => { try { await fn(e); } catch (x) { toast(x.message,
 /** The conversation, open to the client at any point of the form. */
 async function messages() { // the course look has them under the player
   if (talk?.isConnected) { talk.pick('ask'); talk.scrollIntoView({ block: 'center' }); return talk.querySelector('textarea').focus({ preventScroll: true }); }
-  dialog(t('Messages'), L.box());
+  dialog(t('Messages'), h('div', null, S.def.title && h('p.notetext', { style: 'margin-bottom:14px' }, t('About {form} only. All your messages are in your dashboard.', { form: S.def.title })), L.box()));
 }
 const copyTool = () => tool('link', t('Copy my link'), () => copy(location.href.split('#')[0]), '.copy');
 const sharedCard = () => S.shared?.length > 0 && h('section.card.noprint', { style: 'margin-top:20px' }, h('h2', null, t('Files from us')), h('ul.rows', null, S.shared.map(f => h('li', null, h('a', { href: fileUrl(f.id, f.token), target: '_blank', rel: 'noopener' }, f.name), h('span', null, size(f.size))))));
@@ -190,6 +190,36 @@ async function go(i, focusName) {
   save();
 }
 
+/** Answers that were suggested and not looked at yet, by question. */
+const suggested = new Set();
+/** "Fill this in for me": their website and files give a first draft, which they check before anything is saved. */
+function prefillBox() {
+  if (!S.prefill || !open() || editing) return null;
+  const run = () => {
+    const site = h('textarea', { id: 'pf-links', rows: 3, placeholder: 'https://example.com', maxlength: 2000 }), pick = h('input', { id: 'pf-files', type: 'file', multiple: true, accept: '.pdf,.docx,.txt,.md,.csv,.html,.png,.jpg,.jpeg,.webp' }), err = h('p.err', { role: 'alert' }), out = h('div', { 'aria-live': 'polite' });
+    const find = h('button.btn.primary', { type: 'button', onclick: async () => {
+      const links = site.value.split(/[\s,]+/).filter(Boolean); err.textContent = '';
+      if (!links.length && !pick.files.length) { err.textContent = t('Add a web address or a file first.'); return; }
+      find.disabled = true; out.replaceChildren(h('p.notetext', { role: 'status' }, h('i.spin', { 'aria-hidden': 'true' }), t('Reading. This can take a minute.')));
+      try {
+        if (!await save()) throw new Error(t('Your latest answers have not saved yet. Check your connection and try again.'));
+        const files = []; for (const f of pick.files) files.push((await api('POST', base + '/attach', null, f)).id);
+        const { answers: got, notes } = await api('POST', base + '/prefill', { links, files }); show(got, notes);
+      } catch (e) { out.replaceChildren(); err.textContent = e.message; } finally { find.disabled = false; }
+    } }, t('Read and suggest answers'));
+    const show = (got, notes) => {
+      const list = S.def.sections.flatMap(s => s.questions).filter(q => q.name in got), warn = notes.length > 0 && h('div.notice', null, notes.map(n => h('p', null, n)));
+      if (!list.length) return out.replaceChildren(...[warn, h('p.notetext', null, t('Nothing in there answers these questions. You can fill them in yourself.'))].filter(Boolean));
+      const boxes = list.map(q => h('label.choice.suggest', null, h('input', { type: 'checkbox', value: q.name, checked: true }), h('span', null, h('small', null, fill(q.label, S.data, S.client)), h('strong', null, [].concat(got[q.name]).join(', ')))));
+      const use = h('button.btn.primary', { type: 'button', onclick: () => { for (const i of boxes.map(b => b.querySelector('input')).filter(i => i.checked)) { change(i.value, got[i.value]); suggested.add(i.value); } d.close(); toast(t('Added. Look through each section and change what is not right.')); go(at); } }, t('Use the ticked answers'));
+      find.hidden = true; out.replaceChildren(...[warn, h('p', { style: 'margin:18px 0 12px;font-weight:600' }, t(list.length === 1 ? 'We found one answer' : 'We found {n} answers', { n: list.length })), h('div.choices', null, boxes), h('div.go', null, use)].filter(Boolean));
+      use.scrollIntoView({ block: 'nearest' });
+    };
+    const d = dialog(t('Fill this in for me'), h('div', null, h('p.notetext', null, t('Add your website or a file about your business. We read it and suggest answers. You decide which ones to use.')),
+      h('div.q', null, h('label', { for: 'pf-links' }, t('Web addresses, one per line')), site), h('div.q', null, h('label', { for: 'pf-files' }, t('Files')), h('p.help', null, t('A brochure, a profile or a price list. For LinkedIn, save your profile as a PDF and add it here.')), pick), S.prefill === 'ai' && h('p.help', { style: 'margin-top:14px' }, t('An AI assistant, Claude by Anthropic, reads what you add.')), err, h('div.go', null, find), out));
+  };
+  return h('section.prefill.noprint', null, icon('spark'), h('div', null, h('strong', null, t('Short on time?')), h('p', null, t('Let us suggest answers from your website or files.'))), h('button.btn', { type: 'button', onclick: run }, t('Fill this in for me')));
+}
 function section(problem) {
   const s = steps()[at], nodes = new Map();
   const showError = q => {
@@ -207,7 +237,7 @@ function section(problem) {
   const ctx = {
     data: S.data, client: S.client, widgets: parts.widgets, get files() { return S.files; }, token: key,
     change(name, value) {
-      change(name, value); refresh();
+      change(name, value); refresh(); if (suggested.delete(name)) nodes.get(name)?.classList.remove('suggested');
       const q = s.questions.find(x => x.name === name);
       if (q && nodes.get(name).classList.contains('invalid')) showError(q);
     },
@@ -229,7 +259,7 @@ function section(problem) {
     const node = field(q.name === S.def.finish.bookTime ? { ...q, help: [q.help, t('Your own time, {zone}.', { zone: zoneName(zone) })].filter(Boolean).join(' ') } : q, ctx);
     if (!node) return null;
     if (q.type !== 'group' && groupOf(s, s.questions.indexOf(q))) node.classList.add('ingroup');
-    nodes.set(q.name, node);
+    nodes.set(q.name, node); if (suggested.has(q.name)) node.classList.add('suggested');
     const video = q.mustWatch && node.querySelector('video');
     if (video) { let far = 0; const seen = () => { watched.add(q.name); app.querySelector('.mustwatch')?.remove(); };
       video.addEventListener('timeupdate', () => { if (!video.seeking) far = Math.max(far, video.currentTime); if (video.duration - far < 0.7) seen(); });
@@ -265,14 +295,24 @@ function section(problem) {
     h('button.btn.primary', null, (last ? '' : S.def.design.nextLabel) || t(!open() ? last ? 'Back to the end' : 'Next lesson' : only ? last ? 'Finish' : 'Mark complete and continue' : last ? 'Review answers' : asks ? 'Save and continue' : 'Continue'))));
   const note = agencyNote && h('div.notice', null, h('strong', null, t('We asked for a few changes')), agencyNote), about = course() && lessonOf(s), facts = about && [t('Lesson {n} of {total}', { n: at + 1, total: steps().length }), t(about.kind), askText(about), length(s.minutes)].filter(Boolean).join(' · ');
   const mine = 'note:' + s.id, lesson = { transcript: s.transcript, note: (open() || S.data[mine]) && (() => h('div.q', null, h('label', { for: 'mynote' }, t('Your notes for this lesson')), h('textarea', { id: 'mynote', rows: 6, maxlength: 5000, readonly: !open(), value: S.data[mine] ?? '', oninput: e => change(mine, e.target.value) }))) };
-  if (course()) frame(h('div.page', null, note, shown ? h('section.cpanel.title', null, s.module && h('p.kicker', null, s.module), h('h1', { tabindex: -1 }, s.title), h('p.muted', null, facts), s.description && h('p.lead', null, s.description)) : s.description && h('p.lead', { style: 'margin:0 0 18px' }, s.description), form), shown ? h('div.stage', null, shown) : hero({ title: s.title, label: s.module, meta: facts, image: about.thumb || S.def.course?.cover, slim: true }), lesson);
-  else frame(h('div.page.paper', null, pageTitle(s.title, s.description, t('Section {x}', { x: letter(at) })), note, form));
+  if (course()) frame(h('div.page', null, note, at === 0 && prefillBox(), shown ? h('section.cpanel.title', null, s.module && h('p.kicker', null, s.module), h('h1', { tabindex: -1 }, s.title), h('p.muted', null, facts), s.description && h('p.lead', null, s.description)) : s.description && h('p.lead', { style: 'margin:0 0 18px' }, s.description), form), shown ? h('div.stage', null, shown) : hero({ title: s.title, label: s.module, meta: facts, image: about.thumb || S.def.course?.cover, slim: true }), lesson);
+  else frame(h('div.page.paper', null, pageTitle(s.title, s.description, t('Section {x}', { x: letter(at) })), note, at === 0 && prefillBox(), form));
   refresh();
   if (!open()) for (const q of s.questions) if (isInput(q)) nodes.get(q.name)?.querySelectorAll('input, select, textarea, button').forEach(x => { x.disabled = true; });
   for (const q of s.questions) if (isInput(q) && (answered(S.data[q.name]) || q.name === problem)) showError(q);
 }
 
-const answerCards = (bad, edit) => answers(S.def, S.data, S.files, S.client).map(s => [s, steps().findIndex(x => x.id === s.id)]).map(([s, i]) => h('section.card.review', null,
+/** One section of the answers at a time, with a menu to the others. It opens on the last one, or on the first that needs fixing. Printing shows them all. */
+function answerCards(bad, edit) {
+  const list = answers(S.def, S.data, S.files, S.client), cards = answerList(list, bad, edit); if (list.length < 2) return cards;
+  const wrongIn = s => s.rows.some(r => bad.has(r.name)), got = s => s.rows.filter(r => r.answer).length, first = list.findIndex(wrongIn);
+  const items = list.map((s, i) => h('button', { type: 'button', onclick: () => pick(i, true) }, h('span', null, s.title), h('small', { class: wrongIn(s) ? 'bad' : null }, wrongIn(s) ? t('Check') : `${got(s)}/${s.rows.length}`))), where = h('span.muted', null), prev = h('button.btn.icon', { type: 'button', 'aria-label': t('Previous'), onclick: () => pick(at1 - 1, true) }, icon('back')), next = h('button.btn.icon', { type: 'button', 'aria-label': t('Next'), onclick: () => pick(at1 + 1, true) }, icon('next')); let at1;
+  const pick = (i, moved) => { at1 = i; cards.forEach((c, j) => c.classList.toggle('away', j !== i)); items.forEach((b, j) => j === i ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')); prev.disabled = !i; next.disabled = i === cards.length - 1; where.textContent = t('Section {n} of {total}', { n: i + 1, total: cards.length }); if (moved) { items[i].parentElement.scrollTo({ left: items[i].offsetLeft - 40 }); } };
+  pick(first < 0 ? list.length - 1 : first);
+  const box = h('div.answered', null, h('div.answernav.noprint', null, h('nav', { 'aria-label': t('Your answers by section') }, items), h('div.stepper', null, prev, where, next)), h('div.answerpages', null, cards));
+  requestAnimationFrame(() => { const nav = items[0].parentElement; nav.scrollLeft = items[at1].offsetLeft - 40; }); return box;
+}
+const answerList = (list, bad, edit) => list.map(s => [s, steps().findIndex(x => x.id === s.id)]).map(([s, i]) => h('section.card.review', null,
   h('h2', null, s.title, edit && h('button.btn.quiet.noprint', { type: 'button', 'aria-label': `${t('Edit')} ${s.title}`, onclick: () => go(i) }, t('Edit'))),
   h('dl', null, s.rows.map((r, j) => {
     const message = bad.get(r.name);
@@ -284,7 +324,8 @@ function review() {
   const hidden = hiddenNames(S.def, S.data), list = steps().flatMap(s => s.questions.filter(q => isInput(q) && !hidden.has(q.name) && check(q)).map(q => ({ section: s.id, name: q.name, message: check(q) }))), bad = new Map(list.map(p => [p.name, p.message]));
   const left = course() && !editing ? steps().filter(s => !S.done.includes(s.id) && !list.some(p => p.section === s.id)) : [];
   const label = S.def.design.submitLabel || t('Submit my answers');
-  const submit = editing ? h('button.btn.primary', { type: 'button', onclick: async () => { if (await save()) location.href = page('admin') + '#/submission/' + S.staff; } }, 'Finish editing') : h('button.btn.primary', { type: 'button', disabled: bad.size + left.length > 0, onclick: async () => {
+  const owes = S.due?.first && !S.paid && !S.waiting.length && !editing;
+  const submit = editing ? h('button.btn.primary', { type: 'button', onclick: async () => { if (await save()) location.href = page('admin') + '#/submission/' + S.staff; } }, 'Finish editing') : h('button.btn.primary', { type: 'button', disabled: bad.size + left.length > 0 || owes, onclick: async () => {
     submit.disabled = true; submit.textContent = t('Submitting');
     try {
       if (!await save()) throw new Error(t('Your latest answers have not saved yet. Check your connection and try again.'));
@@ -295,8 +336,8 @@ function review() {
   frame(h('div.page', null, pageTitle(t('Review your answers'), t('Check everything below, then submit. You will still be able to read your answers afterwards.')),
     bad.size > 0 && h('div.notice.bad', { role: 'alert' }, h('strong', null, t(bad.size === 1 ? 'One answer needs fixing before you can submit' : '{n} answers need fixing before you can submit', { n: bad.size })),
       list.map(p => h('button.clear', { type: 'button', style: 'display:block', onclick: () => go(steps().findIndex(s => s.id === p.section), p.name) }, S.def.sections.flatMap(s => s.questions).filter(q => q.name === p.name).map(q => fill(q.label, S.data, S.client))[0]))),
-    left.length > 0 && h('div.notice', null, h('strong', null, t('Still to finish')), left.map(s => h('button.clear', { type: 'button', style: 'display:block', onclick: () => go(steps().indexOf(s)) }, s.title))),
-    answerCards(bad, true), h('div.go', null, h('button.btn', { type: 'button', onclick: () => go(at - 1) }, t('Back')), submit)));
+    left.length > 0 && h('div.notice', null, h('details', { open: left.length < 4 }, h('summary', null, `${t('Still to finish')} (${left.length})`), left.map(s => h('button.clear', { type: 'button', style: 'display:block', onclick: () => go(steps().indexOf(s)) }, s.title)))),
+    answerCards(bad, true), !editing && S.due?.first && payCard(async () => { await load(); review(); }, t('Pay to submit')), h('div.go', null, h('button.btn', { type: 'button', onclick: () => go(at - 1) }, t('Back')), submit)));
 }
 
 /** The end of a guide: every lesson must be done, then it is recorded and stays open to watch again. */
@@ -312,24 +353,30 @@ function finished() {
 }
 
 // ── After submitting ──────────────────────────────────────────
+/** What they owe and every way to pay it. again: what to draw once they said they paid. */
+function payCard(again, title) {
+  const f = S.def.finish, label = title || f.payLabel || S.due?.label; if (!(f.payLabel || S.due?.label)) return null;
+  if (S.paid) return h('section.card.noprint', null, h('h2', null, label), h('p', null, t('Payment received. Thank you.')));
+  const apple = globalThis.ApplePaySession?.canMakePayments?.(), ways = S.methods.filter(m => m.id !== 'stripe-apple' || apple); // the button only leads somewhere on an Apple device
+  if (!ways.length && !safeUrl(f.payUrl) && !f.payInfo) return null;
+  const payWith = m => async e => {
+    e.target.disabled = true;
+    try { if (!await save()) throw new Error(t('Your latest answers have not saved yet. Check your connection and try again.')); const out = await api('POST', `${base}/pay`, { method: m.id }); if (out.url) return location.assign(out.url); await again(); toast(t('Thank you. We will confirm when it arrives.')); }
+    catch (x) { toast(x.message, true); e.target.disabled = false; }
+  };
+  return h('section.card.noprint.pay', null, h('h2', null, label), S.due && h('p.due', null, t('Amount due: {amount}', { amount: S.due.text })), f.payInfo && h('p.notetext', null, f.payInfo),
+    h('div.paybuttons', null, ways.filter(m => m.info === undefined).map(m => h('button.btn.primary', { type: 'button', class: `btn primary way-${m.id}`, onclick: payWith(m) }, t('Pay with {method}', { method: t(m.label) })))),
+    ways.filter(m => m.info !== undefined).map(m => h('div.payway', null, h('h3', null, t(m.label)), h('p.notetext', null, m.info), S.waiting.includes(m.id) ? h('p', null, t('Thank you. We will confirm when it arrives.')) : h('div.paybuttons', null, safeUrl(m.url) && h('a.btn', { href: m.url, target: '_blank', rel: 'noopener' }, t('Open {method}', { method: t(m.label) })), h('button.btn', { type: 'button', onclick: payWith(m) }, t('I have paid this way'))))),
+    safeUrl(f.payUrl) && h('div.go', null, h('a.btn.primary', { href: f.payUrl, target: '_blank', rel: 'noopener' }, t('Go to payment'))));
+}
 function status() {
   saveLabel = null;
   const { design: d, finish: f } = S.def, order = ['submitted', 'review', 'approved', 'complete'], now = order.indexOf(S.status);
-  const payLabel = f.payLabel || S.due?.label, pay = payLabel && !S.paid && (S.methods.length > 0 || safeUrl(f.payUrl) || f.payInfo);
-  const payWith = m => async e => {
-    e.target.disabled = true;
-    try { const out = await api('POST', `${base}/pay`, { method: m.id }); if (out.url) return location.assign(out.url); await load(); status(); toast(t('Thank you. We will confirm when it arrives.')); }
-    catch (x) { toast(x.message, true); e.target.disabled = false; }
-  };
   render(topBar(S, d, null, null, copyTool()),
     h('main', null, h('div.page', null, trail([S.def.title, course() && (() => go(0))], [t('Your answers')]), joinNote(), h('section.card.success', null, h('h1', { tabindex: -1 }, f.title), f.message && h('p.lead', null, f.message)), course() && h('div.go.noprint', { style: 'margin-bottom:20px' }, h('button.btn', { type: 'button', onclick: () => go(0) }, t('Watch again'))), f.blocks?.length > 0 && h('div.blocks.noprint', null, content(f.blocks, { data: S.data, client: S.client, widgets: parts.widgets })),
       h('section.card.noprint', null, h('h2', null, t('Where things stand')), S.submitted && h('p', null, t('Submitted {when}', { when: when(S.submitted) })),
         h('ol.track-status', null, order.map((s, i) => h(`li${i < now || S.status === 'complete' ? '.done' : i === now ? '.now' : ''}`, { 'aria-current': i === now ? 'step' : null }, t(STATUS[s]))))),
-      pay && h('section.card.noprint', null, h('h2', null, payLabel), S.due && h('p.due', null, t('Amount due: {amount}', { amount: S.due.text })), f.payInfo && h('p.notetext', null, f.payInfo),
-        S.methods.map(m => m.info === undefined ? h('div.payway', null, h('button.btn.primary', { type: 'button', onclick: payWith(m) }, t('Pay with {method}', { method: t(m.label) })))
-          : h('div.payway', null, h('h3', null, t(m.label)), h('p.notetext', null, m.info), S.waiting.includes(m.id) ? h('p', null, t('Thank you. We will confirm when it arrives.')) : h('button.btn', { type: 'button', onclick: payWith(m) }, t('I have paid this way')))),
-        safeUrl(f.payUrl) && h('div.go', null, h('a.btn.primary', { href: f.payUrl, target: '_blank', rel: 'noopener' }, t('Go to payment')))),
-      payLabel && S.paid && h('section.card.noprint', null, h('h2', null, payLabel), h('p', null, t('Payment received. Thank you.'))),
+      payCard(async () => { await load(); status(); }),
       h('section.card.noprint', null, h('h2', null, t('Messages')),
         L.box(),
         S.support && h('p.help', { style: 'margin-top:14px' }, t('Or email '), h('a', { href: `mailto:${S.support}` }, S.support))),
@@ -361,8 +408,8 @@ try {
     if (EDITABLE.includes(S.status) || (editing && S.staff) || (course() && watchOnly(S.def))) {
       if (open()) try { pending = JSON.parse(localStorage.getItem(store)) ?? {}; } catch { pending = {}; }
       Object.assign(S.data, pending); // anything typed while offline
-      const hash = Number(location.hash.replace(/\D/g, ''));
-      go(hash ? hash - 1 : !open() ? steps().length : Math.max(0, steps().findIndex(s => s.id === S.section)));
+      const wanted = /^#s=(.+)$/.exec(location.hash)?.[1], section1 = wanted ? steps().findIndex(s => s.id === decodeURIComponent(wanted)) : -1, hash = Number(location.hash.replace(/^#s=.*/, '').replace(/\D/g, '')), paidBack = S.due?.first && S.paid && !S.submitted;
+      go(section1 >= 0 ? section1 : paidBack ? steps().length : hash ? hash - 1 : !open() ? steps().length : Math.max(0, steps().findIndex(s => s.id === S.section)));
     } else status();
   }
 } catch (e) {

@@ -143,11 +143,11 @@ export const tool = (name, label, to, more = '') => h((typeof to === 'string' ? 
 const KINDS = { Images: /\.(png|jpe?g|gif|webp|svg|avif|heic|bmp|tiff?)$/i, Documents: /\.(pdf|docx?|xlsx?|pptx?|csv|txt|md|rtf|odt|ods|odp|pages|numbers|key)$/i, Videos: /\.(mp4|mov|webm|m4v|avi|mkv)$/i, Audio: /\.(mp3|wav|m4a|ogg|aac|flac)$/i };
 export const FILE_KINDS = [...Object.keys(KINDS), 'Other files'];
 export const kindOf = name => FILE_KINDS.find(k => KINDS[k]?.test(name)) ?? 'Other files';
-/** One client's files by type. note(f): where it came from. tools(f): buttons beside it. */
-export function fileLibrary(files, note, tools = () => null, kind = '') {
+/** One client's files by type. note(f): where it came from. tools(f): buttons beside it. row(f): more for its line, such as dragging. */
+export function fileLibrary(files, note, tools = () => null, kind = '', row = () => null) {
   const box = h('div.filelib'), n = k => files.filter(f => kindOf(f.name) === k).length;
   const draw = () => box.replaceChildren(h('div.chips', null, ['', ...FILE_KINDS.filter(n)].map(k => h('button.chip', { type: 'button', 'aria-pressed': String(k === kind), onclick: () => { kind = k; draw(); } }, t(k || 'All'), h('small', null, k ? n(k) : files.length)))),
-    h('ul.filerows', null, files.filter(f => !kind || kindOf(f.name) === kind).map(f => h('li', null, h('span.filepic', { 'aria-hidden': 'true' }, kindOf(f.name) === 'Images' ? h('img', { src: fileUrl(f.id, f.token), alt: '', loading: 'lazy' }) : f.name.split('.').pop().slice(0, 4).toUpperCase()),
+    h('ul.filerows', null, files.filter(f => !kind || kindOf(f.name) === kind).map(f => h('li', row(f), h('span.filepic', { 'aria-hidden': 'true' }, kindOf(f.name) === 'Images' ? h('img', { src: fileUrl(f.id, f.token), alt: '', loading: 'lazy' }) : f.name.split('.').pop().slice(0, 4).toUpperCase()),
       h('span', null, h('a', { href: fileUrl(f.id, f.token), target: '_blank', rel: 'noopener' }, f.name), h('small', null, [note(f), size(f.size), when(f.created)].filter(Boolean).join(' · '))), tools(f)))));
   if (files.length) draw(); return box;
 }
@@ -188,7 +188,7 @@ export function theme(el, design) {
   el.style.setProperty('--primary', hex);
   el.style.setProperty('--on-primary', textOn(hex));
   // A dark background only suits dark colours and a light one only light, so the other side gets its own
-  const own = /^#[0-9a-f]{6}$/i.test(design.background) && (textOn(design.background) === '#fff') === dark && design.background.toLowerCase(), back = own || (dark ? '#0a0c0b' : course ? '#f3f6f4' : '#f4f4f2');
+  const own = /^#[0-9a-f]{6}$/i.test(design.background) && (textOn(design.background) === '#fff') === dark && design.background.toLowerCase(), back = own || (dark ? '#0c0c0c' : '#f4f4f2');
   el.style.setProperty('--page', back);
   el.style.setProperty('--primary-text', readable(hex, back, dark ? 6 : 5)); // in the dark it also stands on tinted, lighter patches
   const image = safeUrl(design.backgroundImage), plain = !dark && !course && back === '#f4f4f2'; // nobody chose a background, so the soft one stays
