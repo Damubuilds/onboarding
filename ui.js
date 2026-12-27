@@ -181,6 +181,7 @@ export function readable(hex, page, ratio = 5) {
 }
 /** Added by script, so a slow font server never holds the page up. */
 export const useFont = name => document.querySelector(`link[data-font="${name}"]`) || document.head.append(h('link', { rel: 'stylesheet', 'data-font': name, href: `https://fonts.googleapis.com/css2?family=${name.replaceAll(' ', '+')}:wght@${name === 'Space Mono' ? '700' : '400;500;600;700'}&display=swap` }));
+const UNPICKED = ['#f4f4f2', '#0a0c0b']; // what new forms and visual onboards are saved with
 export function theme(el, design) {
   const root = el === document.documentElement, dark = (root ? modeOf(design) : design.mode) === 'dark'; if (root) worn = design; // a builder's canvas stays light like the admin around it
   const course = design.look === 'course'; el.dataset.look = course ? 'course' : ''; el.dataset.mode = dark ? 'dark' : 'light';
@@ -188,11 +189,11 @@ export function theme(el, design) {
   el.style.setProperty('--primary', hex);
   el.style.setProperty('--on-primary', textOn(hex));
   // A dark background only suits dark colours and a light one only light, so the other side gets its own
-  const own = /^#[0-9a-f]{6}$/i.test(design.background) && (textOn(design.background) === '#fff') === dark && design.background.toLowerCase(), back = own || (dark ? '#0c0c0c' : '#f4f4f2');
+  const own = !UNPICKED.includes(design.background?.toLowerCase()) && /^#[0-9a-f]{6}$/i.test(design.background) && (textOn(design.background) === '#fff') === dark && design.background.toLowerCase(), back = own || (dark ? '#080e18' : '#eef4fa');
   el.style.setProperty('--page', back);
   el.style.setProperty('--primary-text', readable(hex, back, dark ? 6 : 5)); // in the dark it also stands on tinted, lighter patches
-  const image = safeUrl(design.backgroundImage), plain = !dark && !course && back === '#f4f4f2'; // nobody chose a background, so the soft one stays
-  el.style.setProperty('--pageimage', image ? `url("${image.replace(/["\\]/g, encodeURIComponent)}")` : plain ? 'linear-gradient(135deg, #f5f7fa, #c3cfe2)' : 'none');
+  const image = safeUrl(design.backgroundImage), plain = !own; // nobody chose a background, so the ice stays
+  el.style.setProperty('--pageimage', image ? `url("${image.replace(/["\\]/g, encodeURIComponent)}")` : plain ? dark ? 'linear-gradient(160deg, #101c2e, #080e18 55%)' : 'linear-gradient(160deg, #f8fbfe, #e6eff8 48%, #d3e3f1)' : 'none');
   const font = FONTS.includes(design.font) && !(course && design.font === 'Inter') ? design.font : course ? 'Rajdhani' : 'Inter';
   el.style.setProperty('--font', `'${font}', system-ui, sans-serif`);
   el.style.setProperty('--width', `${Math.min(1200, Math.max(480, Number(design.width) || 760))}px`);
