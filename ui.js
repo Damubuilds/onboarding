@@ -2,6 +2,7 @@
 import { INPUTS, fill, otherKey, answered, linesOf, chaptersOf } from './rules.js';
 import { widgetBox, embedUrl, links } from './parts.js';
 import { t } from './lang.js';
+import { FONTS } from './blocks.js';
 import { API, page, key } from './site.js';
 
 /** h('button.btn', { onclick }, 'Save'): text is always inserted as text, never as HTML. */
@@ -155,9 +156,10 @@ export function fileLibrary(files, note, tools = () => null, kind = '', row = ()
 /** Light or dark: what the design insists on, else what this visitor chose, else what their device uses. */
 const night = matchMedia('(prefers-color-scheme: dark)'), SIDES = ['light', 'dark'];
 export const modeOf = design => [design?.mode, kept('mode')].find(m => SIDES.includes(m)) ?? (night.matches ? 'dark' : 'light');
-let worn; // the design this page wears, to dress it again when light and dark change
-const redress = () => { if (worn) theme(document.documentElement, worn); };
+const worn = new Map(); // what wears which design, to dress it again when light and dark change
+const redress = () => { for (const [el, design] of worn) if (el.isConnected) theme(el, design); else worn.delete(el); };
 night.addEventListener('change', redress);
+addEventListener('storage', e => { if (e.key === 'mode') redress(); }); // a preview inside the admin, or another tab
 /** Switches between light and dark. Not there when the design allows only one. */
 export function modeButton(design) {
   if (SIDES.includes(design.mode)) return null;
@@ -165,7 +167,8 @@ export function modeButton(design) {
   const b = h('button.btn.icon', { type: 'button', onclick: () => { const to = modeOf(design) === 'dark' ? 'light' : 'dark'; keep('mode', to !== (night.matches ? 'dark' : 'light') && to); redress(); label(); } });
   label(); return b;
 }
-export const FONTS = ['Inter', 'Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Poppins', 'Raleway', 'Work Sans', 'Source Serif 4', 'Rajdhani'];
+// The first one is the house font. Inter was the old default, so designs that still say so follow the house font
+export { FONTS };
 /** White or near-black, whichever reads best on this colour. */
 export const textOn = hex => 1.05 / (light(hex) + 0.05) >= 4.5 ? '#fff' : '#161616';
 function light(hex) {
@@ -183,8 +186,8 @@ export function readable(hex, page, ratio = 5) {
 export const useFont = name => document.querySelector(`link[data-font="${name}"]`) || document.head.append(h('link', { rel: 'stylesheet', 'data-font': name, href: `https://fonts.googleapis.com/css2?family=${name.replaceAll(' ', '+')}:wght@${name === 'Space Mono' ? '700' : '400;500;600;700'}&display=swap` }));
 const UNPICKED = ['#f4f4f2', '#0a0c0b']; // what new forms and visual onboards are saved with
 export function theme(el, design) {
-  const root = el === document.documentElement, dark = (root ? modeOf(design) : design.mode) === 'dark'; if (root) worn = design; // a builder's canvas stays light like the admin around it
-  const course = design.look === 'course'; el.dataset.look = course ? 'course' : ''; el.dataset.mode = dark ? 'dark' : 'light';
+  const dark = modeOf(design) === 'dark'; worn.set(el, design);
+  el.dataset.look = design.look === 'course' ? 'course' : ''; el.dataset.mode = dark ? 'dark' : 'light';
   const hex = /^#[0-9a-f]{6}$/i.test(design.primary) ? design.primary : '#dc2626';
   el.style.setProperty('--primary', hex);
   el.style.setProperty('--on-primary', textOn(hex));
@@ -194,10 +197,10 @@ export function theme(el, design) {
   el.style.setProperty('--primary-text', readable(hex, back, dark ? 6 : 5)); // in the dark it also stands on tinted, lighter patches
   const image = safeUrl(design.backgroundImage), plain = !own; // nobody chose a background, so the ice stays
   el.style.setProperty('--pageimage', image ? `url("${image.replace(/["\\]/g, encodeURIComponent)}")` : plain ? dark ? 'linear-gradient(160deg, #101c2e, #080e18 55%)' : 'linear-gradient(160deg, #f8fbfe, #e6eff8 48%, #d3e3f1)' : 'none');
-  const font = FONTS.includes(design.font) && !(course && design.font === 'Inter') ? design.font : course ? 'Rajdhani' : 'Inter';
+  const font = FONTS.includes(design.font) ? design.font : FONTS[0];
   el.style.setProperty('--font', `'${font}', system-ui, sans-serif`);
   el.style.setProperty('--width', `${Math.min(1200, Math.max(480, Number(design.width) || 760))}px`);
-  (course ? ['Orbitron', font] : [font, 'Space Mono']).forEach(useFont);
+  ['Orbitron', font, 'Space Mono'].forEach(useFont);
 }
 
 /** Links people type or upload: https only, or files and pages of this site. */

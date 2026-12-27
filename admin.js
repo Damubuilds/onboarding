@@ -1,4 +1,4 @@
-import { h, api as call, toast, dialog, confirmBox, copy, size, when, dates, safeUrl, fileUrl, signedIn, crumbs, useFont, FILE_KINDS, kindOf, fileLibrary, nudge, alertsOn, alertsButton } from './ui.js';
+import { h, api as call, toast, dialog, confirmBox, copy, size, when, dates, safeUrl, fileUrl, signedIn, crumbs, theme, modeButton, FILE_KINDS, kindOf, fileLibrary, nudge, alertsOn, alertsButton } from './ui.js';
 import { API, ROOT, page } from './site.js';
 
 if (top !== self) throw new Error('The admin only opens as its own page.'); // nobody can frame it and trick a click
@@ -13,7 +13,7 @@ import { inbox } from './inbox.js';
 import { bookings, bookWith, bookTag, bookingWhen, theirs, BOOKED } from './bookings.js';
 import './detail.js';
 import { scripts, payments, emailSettings, integrations, workflows, team, profile, general, sync } from './config.js';
-['Inter', 'Space Mono'].forEach(useFont);
+theme(document.documentElement, {});
 
 const app = document.getElementById('app');
 /** Downloads need your sign-in, which a plain link cannot carry, so they are fetched and saved here. */
@@ -35,7 +35,7 @@ document.addEventListener('click', e => {
 export let settings = {};
 const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 export async function refresh() {
-  settings = await api('GET', 'settings');
+  settings = await api('GET', 'settings'); theme(document.documentElement, { primary: settings.primary });
   if (!settings.timezone && settings.me.role === 'admin') { await api('PUT', 'settings', { timezone: deviceZone }); settings.timezone = deviceZone; toast(`Your time zone is now ${zoneName(deviceZone)}. You can change it under General Settings.`); }
   dates.zone = settings.timezone; dates.style = settings.dateFormat;
 }
@@ -240,7 +240,7 @@ export function show(head, actions, ...body) {
   const phone = matchMedia('(max-width: 820px)').matches, frame = h(remembered('rail') === 'small' && !phone ? 'div.frame.small' : 'div.frame', { onclick: e => { if (matchMedia('(max-width: 820px)').matches && e.target.closest('.rail a')) frame.classList.remove('small'); } },
     h('header.bar', null, h('button.btn.quiet', { type: 'button', 'aria-label': 'Show or hide the menu', onclick: () => { const s = frame.classList.toggle('small'); try { localStorage.setItem('rail', s ? 'small' : ''); } catch { /* private mode */ } } }, '☰'),
       h('a.brand', { href: '#/' }, safeUrl(settings.logo) ? h('img', { src: safeUrl(settings.logo), alt: settings.agency || 'Home' }) : settings.agency || 'Onboarding'), h('a.editlogo', { href: '#/logo' }, 'Edit logo'), searchBox(),
-      h('button.btn.quiet', { type: 'button', onclick: help }, 'Help'), bellBtn, btn('Create', () => createNew(), '.primary'),
+      h('button.btn.quiet', { type: 'button', onclick: help }, 'Help'), modeButton({}), bellBtn, btn('Create', () => createNew(), '.primary'),
       h('details.user', null, h('summary', { 'aria-label': 'Your account' }, h('span.avatar', null, (me.name || me.email).slice(0, 2).toUpperCase())), h('div', null, h('p', null, h('strong', null, me.name || me.email), h('small', null, me.role === 'admin' ? 'Admin' : 'Team member')), h('a', { href: '#/profile' }, 'My profile'), isAdmin() && h('a', { href: '#/settings' }, 'Settings'), h('button', { type: 'button', onclick: act(async () => { await call('POST', '/api/logout'); signIn(); }) }, 'Sign out')))),
     h('nav.rail', { 'aria-label': 'Admin' }, groups.map(([name, items]) => [h('h2', null, name), items.map(([id, label, i]) => h('a', { href: '#/' + id, title: label, 'aria-current': id === here ? 'page' : null }, icon(i), h('span', null, label)))])),
     h('nav.tabbar', { 'aria-label': 'Main pages' }, [['', 'Home', 'home'], ['submissions', 'Answers', 'inbox'], ['inbox', 'Inbox', 'chat'], ['bookings', 'Bookings', 'calendar']].map(([id, label, i]) => h('a', { href: '#/' + id, 'aria-current': id === here ? 'page' : null }, icon(i), h('span', null, label))), h('button', { type: 'button', 'aria-expanded': 'false', onclick: e => e.currentTarget.setAttribute('aria-expanded', String(frame.classList.toggle('small'))) }, icon('menu'), h('span', null, 'Menu'))),
@@ -251,7 +251,7 @@ export function show(head, actions, ...body) {
 
 // ── Create new ────────────────────────────────────────────────
 const q = (type, name, label, x) => ({ type, name, label, ...x });
-export const blank = (title = 'Untitled form', questions = []) => ({ title, description: '', sections: [{ id: 's1', title: 'Section one', description: '', questions }], design: { brand: settings.agency || 'YOUR BRAND', logo: settings.logo || '', primary: settings.primary || '#dc2626', background: '#f4f4f2', font: settings.font || 'Inter', width: 760, progress: 'bar', headerLinks: [], footer: '', footerLinks: [] }, finish: { title: 'Thank you', message: 'We will review your answers and reply on this page.', payLabel: '', payUrl: '', payInfo: '' } });
+export const blank = (title = 'Untitled form', questions = []) => ({ title, description: '', sections: [{ id: 's1', title: 'Section one', description: '', questions }], design: { brand: settings.agency || 'YOUR BRAND', logo: settings.logo || '', primary: settings.primary || '#dc2626', background: '#f4f4f2', font: settings.font || 'Rajdhani', width: 760, progress: 'bar', headerLinks: [], footer: '', footerLinks: [] }, finish: { title: 'Thank you', message: 'We will review your answers and reply on this page.', payLabel: '', payUrl: '', payInfo: '' } });
 const TEMPLATES = {
   'Every question type': ['An example of each question, block and rule to copy from', () => ({ example: true, kind: 'form' })],
   'Client onboarding': ['The full 23-section questionnaire', () => ({ onboarding: true })],
@@ -390,7 +390,7 @@ async function submissions(status = '') {
   });
   for (const i of Object.values(el)) i.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
   const save = as => btn(`Export ${as === 'xlsx' ? 'Excel' : 'CSV, plain text'}`, () => { const id = el.form.value || (forms.length === 1 && forms[0].id); const go = x => download(`/api/admin/export/responses?form=${x}&as=${as}`); if (id) return go(id); if (!forms.length) throw new Error('There is no form to export yet.'); const d = dialog('Which form?', h('div.stack', null, h('p.muted', null, 'Each form has its own questions, so each gets its own file.'), forms.map(x => btn(x.title, async () => { d.close(); await go(x.id); })))); });
-  show('Submissions', [save('csv'), save('xlsx'), btn('Invite a client', () => invite(), '.primary')],
+  show('Submissions', [btn('Import', () => importAnswers(el.form.value ? forms.filter(x => x.id === Number(el.form.value)) : forms, load)), save('csv'), save('xlsx'), btn('Invite a client', () => invite(), '.primary')],
     h('div.filters', null, h('label', null, 'Search', el.q), h('label', null, 'Status', el.status), h('label', null, 'Type', el.kind), h('label', null, 'Form', el.form), h('label', null, 'Payment', el.paid), h('label', null, 'From', el.from), h('label', null, 'To', el.to)), fold.bar, bulk, out);
   await load();
 }
@@ -453,6 +453,22 @@ function editContact(c = { tags: [], fields: {} }, done) {
 }
 const importContacts = () => { const example = as => btn(`Download example (${as === 'xlsx' ? 'Excel' : 'CSV'})`, () => download('/api/admin/import/contacts/example?as=' + as)), d = dialog('Import contacts', h('div.stack', null, h('p', null, 'One contact per row, with an Email column. Name, Company, Phone and Tags are recognised, and any other column becomes a custom field. Contacts you already have are left as they are.'), h('div.row', null, example('xlsx'), example('csv'))),
   [btn('Choose a file', () => pickFile('.xlsx,.csv,text/csv', async ([file]) => { const r = await api('POST', 'import/contacts', null, file); d.close(); toast(`${r.added} added, ${r.existing} already there, ${r.invalid} without a valid email`); await contacts(); }), '.primary')]); };
+/** Answers for one form from a file: it is checked first, and saved only when you say so. forms: [{ id, title, version }] */
+export const importAnswers = (forms, done = () => {}) => {
+  const open = forms.filter(x => x.version); if (!open.length) throw new Error('Publish a form first. Then its answers have a place to go.');
+  const which = h('select', null, open.map(x => h('option', { value: x.id }, x.title))), out = h('div.stack', { 'aria-live': 'polite' }), many = (n, one, more = one + 's') => `${n} ${n === 1 ? one : more}`;
+  const send = async (file, check) => api('POST', `import/answers/${which.value}${check ? '?check=1' : ''}`, null, file), choose = (label, cls) => btn(label, () => pickFile('.xlsx,.csv,text/csv', ([file]) => look(file)), cls);
+  const look = async file => {
+    const r = await send(file, true), n = r.added + r.updated;
+    out.replaceChildren(h('section.sheetfile', null, h('h3', null, file.name), h('ul.dotted', null, [r.added && `${many(r.added, 'new submission')}${r.unfinished ? `, ${r.unfinished} of them in progress because a needed answer is missing` : ''}`, r.updated && `${many(r.updated, 'submission')} changed`, r.same && `${many(r.same, 'row')} already here, left as they are`, r.skipped && 'Files and signatures are left for the client to add', r.ignored.length > 0 && `Columns this form does not have: ${r.ignored.join(', ')}`, !n && !r.same && !r.errors.length && 'No answers in this file'].filter(Boolean).map(x => h('li', null, x))),
+      r.errors.length > 0 && h('div', null, h('p', null, h('strong', null, `${many(r.errors.length, 'row')} to fix, left out for now`)), h('ul.issues', null, r.errors.slice(0, 60).map(e => h('li', null, e))), r.errors.length > 60 && h('p.muted', null, `And ${r.errors.length - 60} more.`))));
+    foot.replaceChildren(choose('Choose another file', ''), ...n ? [btn(`Import ${many(n, 'row')}`, async () => { await send(file); d.close(); toast(`${many(n, 'row')} imported`); await done(); }, '.primary')] : []);
+  };
+  const file = as => btn(as === 'xlsx' ? 'Download the file (Excel)' : 'CSV, plain text', () => download(`/api/admin/export/responses?form=${which.value}&blank=1&as=${as}`));
+  which.addEventListener('change', () => { out.replaceChildren(); foot.replaceChildren(choose('Choose the filled-in file', '.primary')); });
+  const d = dialog('Import answers', h('div.stack', null, f('Form', which), h('p', null, 'Download the file for this form, write one client per row, and upload it here. In Excel each cell takes only what its question takes: lists, ticks, dates and numbers.'), h('div.row', null, file('xlsx'), file('csv')), h('p.muted', null, 'An exported file works too: rows with an ID change that submission, and empty cells change nothing. Clients are not emailed.'), out), [h('span')]), foot = d.querySelector('footer');
+  foot.replaceChildren(choose('Choose the filled-in file', '.primary'));
+};
 export let cards = true;
 /** own, key: where a page keeps its own choice, if it does not share the common one. */
 export const layoutButton = (redraw, own, key) => { const on = () => own ? own[key] : cards, words = () => on() ? 'Show as list' : 'Show as grid', b = h('button.btn', { type: 'button', onclick: () => { if (own) own[key] = !own[key]; else cards = !cards; b.textContent = words(); redraw(); } }, words()); return b; };

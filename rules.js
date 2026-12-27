@@ -55,7 +55,7 @@ export const STATUS = {
 };
 export const EDITABLE = ['invited', 'draft', 'changes'];
 /** Where a contact came from. It is set once, when the contact is made. */
-export const SOURCES = { form: 'Form submitted', started: 'Form started', sent: 'Form sent', manual: 'Manually added', file: 'Uploaded from CSV or sheet', airtable: 'Imported from Airtable', portal: 'Client portal', message: 'Message form' };
+export const SOURCES = { form: 'Form submitted', started: 'Form started', sent: 'Form sent', manual: 'Manually added', file: 'Uploaded from CSV or sheet', airtable: 'Imported from Airtable', portal: 'Client portal', message: 'Message form', hook: 'Import webhook' };
 export const sourceOf = c => SOURCES[c.source] ?? 'Not recorded';
 
 /** A wall-clock time such as 2026-05-01T14:30 in a time zone, as a real moment. */
@@ -125,6 +125,19 @@ export function clean(q, v) {
   if (q.type === 'rank') return Array.isArray(v) ? [...new Set(v)].filter(x => q.options.includes(x)) : [];
   if (q.type === 'radio' || q.type === 'select') return q.options.includes(v) ? v : '';
   return v == null || typeof v === 'object' ? '' : String(v).slice(0, 20000);
+}
+
+/** In a table a grid takes a column per row and a ranking one per place. These are the names of those columns. */
+export const partsOf = q => q.type === 'matrix' ? q.options : q.type === 'rank' ? q.options.map((_, i) => `place ${i + 1}`) : null;
+const place = part => Number(part.slice(6)) - 1;
+/** What one of them holds. */
+export const partOf = (q, part, v) => (q.type === 'rank' ? v?.[place(part)] : q.columns.find(c => v?.includes(`${part}: ${c}`))) ?? '';
+/** The whole answer after one of them changed. */
+export function putPart(q, part, v, to) {
+  const choices = q.type === 'rank' ? q.options : q.columns;
+  if (to && !choices.includes(to)) throw new Error(`"${to}" is not one of the choices of "${q.label}: ${part}". Use: ${choices.join(', ')}`);
+  if (q.type === 'rank') { const gone = to || partOf(q, part, v), rest = v.filter(x => x !== gone); if (to) rest.splice(place(part), 0, to); return rest; } // the others move along
+  return [...v.filter(x => !q.columns.some(c => x === `${part}: ${c}`)), ...to ? [`${part}: ${to}`] : []];
 }
 
 const isLink = v => { try { return ['http:', 'https:'].includes(new URL(v).protocol); } catch { return false; } };

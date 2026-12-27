@@ -1,6 +1,8 @@
 // Content blocks: what each one can be set to, and the pages a client portal has. Shared by the server and every builder.
 import { BLOCKS, isInput, isCourse } from './rules.js';
 
+/** Fonts to choose from. The first one is the house font. */
+export const FONTS = ['Rajdhani', 'Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Poppins', 'Raleway', 'Work Sans', 'Source Serif 4'];
 const SIZE = { options: { '': 'Full width', medium: 'Medium', small: 'Small' } }, HEAD = ['label', 'Heading'], SIDE = ['align', 'Position', { options: { '': 'Left', center: 'Centre', right: 'Right' } }], LINK = { placeholder: 'https:// or /f/form-name, /c/visual-onboard-name or /p/page-name' };
 const CHAPTERS = ['chapters', 'Chapters', { rows: 4, placeholder: '0:00 Welcome\n0:45 Meet the team', hint: 'One per line, with the time first. Clients press one to jump there.' }];
 /** [key, label, options] for every setting of a block. upload: also offer a file picker for that key. */
@@ -59,7 +61,7 @@ export function lessonOf(s) {
   return { id: s.id, title: s.title, module: s.module ?? '', minutes: Number(s.minutes) || 0, kind: KIND[first?.type] ?? (asks ? 'Questions' : 'Reading'), ...(asks && { asks }),
     thumb: s.thumb || video?.poster || (yt ? `https://i.ytimg.com/vi/${yt[1]}/mqdefault.jpg` : '') || find('image')?.url || '' };
 }
-/** Puts the settings of a spreadsheet's Form tab on a form: { 'design.font': 'Inter' }. null empties a setting. */
+/** Puts the settings of a spreadsheet's Form tab on a form: { 'design.font': 'Rajdhani' }. null empties a setting. */
 export function applySettings(def, settings) {
   for (const [path, v] of Object.entries(settings ?? {})) {
     const [part, key] = path.includes('.') ? path.split('.') : [null, path], to = !part ? def : v === null ? def[part] ?? {} : def[part] ??= {};

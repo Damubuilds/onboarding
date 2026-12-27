@@ -196,7 +196,7 @@ export const meetings = library({ kind: 'meeting', hash: 'meetings', title: 'Mee
 const flip = (label, on, fn) => h('button.btn.small', { type: 'button', 'aria-pressed': String(on), onclick: e => { const x = fn(); e.target.setAttribute('aria-pressed', String(x)); } }, label);
 let asPhone = false, signedOut = false; // how the portal preview is shown, kept while you undo
 export const portals = library({ kind: 'portal', hash: 'portals', title: 'Client portals', noun: 'portal', intro: 'The area where clients sign in. Give it as many pages as you like, each with their forms, messages, payments and files, and your own banners, videos, text and web pages. The first portal is used at /portal; each one also has its own link.',
-  fresh: () => ({ title: 'Welcome, {name}', welcome: '', pages: portalPages({}), design: { brand: settings.agency, logo: settings.logo || '', primary: settings.primary || '#dc2626', background: '#f4f4f2', font: settings.font || 'Inter', width: 900 } }), thumb: x => h('p', { style: `border-left:6px solid ${/^#\w{6}$/.test(x.def.design?.primary) ? x.def.design.primary : '#dc2626'};padding-left:12px` }, x.def.title.replace('{name}', 'Ada')),
+  fresh: () => ({ title: 'Welcome, {name}', welcome: '', pages: portalPages({}), design: { brand: settings.agency, logo: settings.logo || '', primary: settings.primary || '#dc2626', background: '#f4f4f2', font: settings.font || 'Rajdhani', width: 900 } }), thumb: x => h('p', { style: `border-left:6px solid ${/^#\w{6}$/.test(x.def.design?.primary) ? x.def.design.primary : '#dc2626'};padding-left:12px` }, x.def.title.replace('{name}', 'Ada')),
   async editor(item, view) {
     const { def } = item, [hs, fs, ws, meetings, forms] = await Promise.all([...['header', 'footer', 'widget', 'meeting'].map(k => api('GET', 'parts/' + k)), api('GET', 'forms')]);
     def.design ??= {}; def.pages = portalPages(def); delete def.show; delete def.widgets;
@@ -219,7 +219,7 @@ export const portals = library({ kind: 'portal', hash: 'portals', title: 'Client
     };
     paint();
     return { draw, fields: [b('title', 'Heading', { hint: '{name} becomes the client’s first name.' }), b('welcome', 'Welcome text', { rows: 3 }), b('signIn', 'Text on the sign-in page', { rows: 2 }), h('h2', null, 'Pages'), box,
-      h('h2', null, 'Design'), d('look', 'Look', { options: LOOKS }), d('brand', 'Brand name'), d('logo', 'Logo link'), d.file('logo', 'Upload a logo', 'image/*'), h('div.grid2', null, d('primary', 'Main colour', { type: 'color' }), d('background', 'Background', { type: 'color' }), d('mode', 'Light and dark', { options: MODES }), d('font', 'Font', { options: Object.fromEntries(FONTS.map(x => [x, x])) }), d('language', 'Language', { options: { '': 'Same as Settings', ...LANGUAGES } }), d('header', 'Header', { options: pick(hs) }), d('footer_id', 'Footer', { options: pick(fs) }))],
+      h('h2', null, 'Design'), d('look', 'Look', { options: LOOKS }), d('brand', 'Brand name'), d('logo', 'Logo link'), d.file('logo', 'Upload a logo', 'image/*'), h('div.grid2', null, d('primary', 'Main colour', { type: 'color' }), d('background', 'Background', { type: 'color' }), d('mode', 'Light and dark', { options: MODES }), d('font', 'Font', { options: Object.fromEntries(FONTS.map(x => [x === FONTS[0] && def.design.font === 'Inter' ? 'Inter' : x, x])) }), d('language', 'Language', { options: { '': 'Same as Settings', ...LANGUAGES } }), d('header', 'Header', { options: pick(hs) }), d('footer_id', 'Footer', { options: pick(fs) }))],
       side: () => item.id && [btn('Copy link', () => copy(publicUrl('/portal/' + slug(item.name)))), h('a.btn', { href: page('portal', slug(item.name)), target: '_blank' }, 'Open')] };
   } });
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -240,7 +240,7 @@ function still(p, live) {
   const inner = h('div', null, p.meta.showTitle && h('div.band', null, h('div.bandin', null, h('h1', null, p.title))), bands(p.meta.blocks, { widgets: live, builder: true })), view = h('div.pagethumb', { inert: true, 'aria-hidden': 'true' }, inner);
   inner.querySelectorAll('iframe, video, audio').forEach(x => x.replaceWith(h('div.shot', null, x.tagName === 'VIDEO' ? 'Video' : 'Content')));
   if (!inner.children.length) inner.append(h('p.placeholder', null, p.html.trim() ? 'Your own code' : 'Empty page'));
-  theme(view, { primary: p.meta.primary || settings.primary, background: p.meta.background || '#ffffff', font: settings.font, width: p.meta.width || 900 }); return view;
+  theme(view, { primary: p.meta.primary || settings.primary, background: p.meta.background || '#ffffff', font: settings.font, width: p.meta.width || 900, mode: 'light' }); return view;
 }
 /** Runs go, but asks first when a page that will be public still has text from a template. */
 const checked = (p, go) => p.published && JSON.stringify([p.title, p.meta]).includes(SAMPLE) ? sure('Publish with sample text?', 'Some text on this page still says "[Replace: ...]". Visitors would see it.', 'Publish anyway', go) : go();
