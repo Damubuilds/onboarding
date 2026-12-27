@@ -18,7 +18,7 @@ export function modules(lessons) {
   return out;
 }
 /** The picture over your own colour, which shows until it is there, or when it never comes. */
-const css = url => url ? `background-image:url("${url.replace(/["\\]/g, encodeURIComponent)}"),var(--facets),linear-gradient(var(--deep),var(--deep))` : null;
+const css = url => url ? `background-image:url("${url.replace(/["\\]/g, encodeURIComponent)}"),var(--ember),linear-gradient(var(--deep),var(--deep))` : null;
 const thumb = (url, badge) => h('span.thumbnail', { style: css(safeUrl(url)) }, badge && h('b', null, badge));
 
 /** The accordion of modules. open(i) starts a lesson; without it the list only shows what is inside. extra(lesson): a button beside it. */

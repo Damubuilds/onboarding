@@ -192,11 +192,11 @@ export function theme(el, design) {
   el.style.setProperty('--primary', hex);
   el.style.setProperty('--on-primary', textOn(hex));
   // A dark background only suits dark colours and a light one only light, so the other side gets its own
-  const own = !UNPICKED.includes(design.background?.toLowerCase()) && /^#[0-9a-f]{6}$/i.test(design.background) && (textOn(design.background) === '#fff') === dark && design.background.toLowerCase(), back = own || (dark ? '#080e18' : '#eef4fa');
+  const own = !UNPICKED.includes(design.background?.toLowerCase()) && /^#[0-9a-f]{6}$/i.test(design.background) && (textOn(design.background) === '#fff') === dark && design.background.toLowerCase(), back = own || (dark ? '#0c0c0c' : '#f4f4f2');
   el.style.setProperty('--page', back);
   el.style.setProperty('--primary-text', readable(hex, back, dark ? 6 : 5)); // in the dark it also stands on tinted, lighter patches
-  const image = safeUrl(design.backgroundImage), plain = !own; // nobody chose a background, so the ice stays
-  el.style.setProperty('--pageimage', image ? `url("${image.replace(/["\\]/g, encodeURIComponent)}")` : plain ? dark ? 'linear-gradient(160deg, #101c2e, #080e18 55%)' : 'linear-gradient(160deg, #f8fbfe, #e6eff8 48%, #d3e3f1)' : 'none');
+  const image = safeUrl(design.backgroundImage);
+  if (image) el.style.setProperty('--pageimage', `url("${image.replace(/["\\]/g, encodeURIComponent)}") center / cover fixed`); else el.style.removeProperty('--pageimage'); // without one the glow shows
   const font = FONTS.includes(design.font) ? design.font : FONTS[0];
   el.style.setProperty('--font', `'${font}', system-ui, sans-serif`);
   el.style.setProperty('--width', `${Math.min(1200, Math.max(480, Number(design.width) || 760))}px`);
