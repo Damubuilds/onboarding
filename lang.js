@@ -6,6 +6,9 @@ export const lang = () => current;
 export const t = (text, v = {}) => (current === 'en' ? text : WORDS[text]?.[current === 'es' ? 0 : 1] ?? text).replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m);
 
 const WORDS = {
+  'Refunded': ['Reembolsado', 'Remboursé'],
+  'We are checking it': ['Lo estamos comprobando', 'Nous vérifions'],
+  'Paid': ['Pagado', 'Payé'],
   'What would you like to book?': ['¿Qué quieres reservar?', 'Que souhaitez-vous réserver ?'],
   '{n} free': ['{n} libres', '{n} libres'],
   'No free times on this day.': ['No hay horas libres este día.', 'Aucun créneau libre ce jour-là.'],

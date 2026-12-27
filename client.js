@@ -178,11 +178,22 @@ function frame(content, stage, lesson) {
     shell);
 }
 
-async function go(i, focusName) {
+/** Back on the phone or in the browser goes to the section before, not out of the form. Each section keeps how many came before it. */
+let moved = false, skip = false;
+addEventListener('popstate', () => {
+  if (skip) { skip = false; return; }
+  const n = Number(location.hash.replace(/\D/g, '')); if (!S || !n || !(open() || course())) return;
+  document.querySelectorAll('dialog[open]').forEach(d => d.close()); go(n - 1, undefined, true);
+});
+/** Once it is sent, Back leaves the form in one step. */
+const rewind = () => { const n = history.state?.n; if (n) { skip = true; history.go(-n); } };
+async function go(i, focusName, back) {
   const only = watchOnly(S.def);
   if (locked(i)) { i = nextUp(); toast(t('Finish this lesson first.')); }
   at = Math.max(0, Math.min(i, steps().length - (only && open() ? 1 : 0)));
-  history.replaceState(null, '', (editing ? '#edit' : '#') + (at + 1));
+  const here = (editing ? '#edit' : '#') + (at + 1), before = history.state?.n ?? 0;
+  if (moved && !back && !trying && location.hash !== here) history.pushState({ n: before + 1 }, '', here); else history.replaceState({ n: before }, '', here);
+  moved = true;
   at < steps().length ? section(focusName) : only ? finished() : open() ? review() : status();
   scrollTo(0, 0);
   const target = focusName && app.querySelector(`.q[data-name="${focusName}"]`);
@@ -330,7 +341,7 @@ function review() {
     try {
       if (!await save()) throw new Error(t('Your latest answers have not saved yet. Check your connection and try again.'));
       await api('POST', `${base}/submit`, { zone });
-      await load(); status(); scrollTo(0, 0); app.querySelector('h1').focus();
+      await load(); status(); rewind(); scrollTo(0, 0); app.querySelector('h1').focus();
     } catch (e) { toast(e.message, true); if (e.status === 422) { for (const x of e.errors ?? []) wrong[x.name] = x.message; S.done = (await api('GET', base)).done; review(); } else { submit.disabled = false; submit.textContent = label; } }
   } }, label);
   frame(h('div.page', null, pageTitle(t('Review your answers'), t('Check everything below, then submit. You will still be able to read your answers afterwards.')),
@@ -355,7 +366,7 @@ function finished() {
 // ── After submitting ──────────────────────────────────────────
 /** What they owe and every way to pay it. again: what to draw once they said they paid. */
 function payCard(again, title) {
-  const f = S.def.finish, label = title || f.payLabel || S.due?.label; if (!(f.payLabel || S.due?.label)) return null;
+  const f = S.def.finish, label = (!S.waiting.length && title) || f.payLabel || S.due?.label; if (!(f.payLabel || S.due?.label)) return null;
   if (S.paid) return h('section.card.noprint', null, h('h2', null, label), h('p', null, t('Payment received. Thank you.')));
   const apple = globalThis.ApplePaySession?.canMakePayments?.(), ways = S.methods.filter(m => m.id !== 'stripe-apple' || apple); // the button only leads somewhere on an Apple device
   if (!ways.length && !safeUrl(f.payUrl) && !f.payInfo) return null;

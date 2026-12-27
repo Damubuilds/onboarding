@@ -17,11 +17,12 @@ export function modules(lessons) {
   lessons.forEach((s, i) => { if (!out.length || out.at(-1).name !== (s.module || '')) out.push({ name: s.module || '', items: [] }); out.at(-1).items.push({ ...s, i }); });
   return out;
 }
-const css = url => url ? `background-image:url("${url.replace(/["\\]/g, encodeURIComponent)}")` : null;
+/** The picture over your own colour, which shows until it is there, or when it never comes. */
+const css = url => url ? `background-image:url("${url.replace(/["\\]/g, encodeURIComponent)}"),radial-gradient(circle at 80% 0,color-mix(in srgb,var(--primary) 60%,#0c0909),#0f0d0c)` : null;
 const thumb = (url, badge) => h('span.thumbnail', { style: css(safeUrl(url)) }, badge && h('b', null, badge));
 
 /** The accordion of modules. open(i) starts a lesson; without it the list only shows what is inside. extra(lesson): a button beside it. */
-export function lessonList(lessons, { cover, done = [], at = -1, open, after, locked, extra } = {}) {
+function lessonList(lessons, { cover, done = [], at = -1, open, after, locked, extra } = {}) {
   const groups = modules(lessons), all = () => [...box.querySelectorAll('details')];
   const box = h('div.lessons', null, groups.length > 1 && h('button.clear.expand', { type: 'button', onclick: () => { const shut = all().some(d => !d.open); for (const d of all()) d.open = shut; } }, t('Open or close all')), groups.map((m, n) => {
     const got = m.items.filter(s => done.includes(s.id)).length;
@@ -59,7 +60,7 @@ export function hero({ title, label, meta, image, play, playLabel, slim }) {
   return box;
 }
 export const labelOf = c => [c.topic, c.level].filter(Boolean).join(' · ');
-export const strip = (done, n, lessons = []) => { const pct = n ? Math.round(done / n * 100) : 0; return h('div.strip', null, h('div', null, h('span', null, t(asks(lessons) ? '{done} of {n} sections complete' : '{done} of {n} lessons complete', { done, n })), h('b', null, pct + '%')), h('i.meter', { 'aria-hidden': 'true' }, h('i', { style: `width:${pct}%` }))); };
+const strip = (done, n, lessons = []) => { const pct = n ? Math.round(done / n * 100) : 0; return h('div.strip', null, h('div', null, h('span', null, t(asks(lessons) ? '{done} of {n} sections complete' : '{done} of {n} lessons complete', { done, n })), h('b', null, pct + '%')), h('i.meter', { 'aria-hidden': 'true' }, h('i', { style: `width:${pct}%` }))); };
 
 const lines = text => String(text ?? '').split('\n').map(x => x.trim()).filter(Boolean);
 function overview({ description, course: c, lessons, questions }) {

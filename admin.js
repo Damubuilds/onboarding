@@ -75,7 +75,7 @@ export function pickFile(accept, fn, multiple) { const i = h('input', { type: 'f
 /** Sends a file and returns its id. Bigger ones go in parts with their progress on screen; a part that fails is sent again. */
 let sending = 0;
 addEventListener('beforeunload', e => { if (sending) e.preventDefault(); });
-export async function sendUp(file) {
+async function sendUp(file) {
   if (file.size <= 8 * 1048576) return (await api('POST', 'files', null, file)).id;
   const { id, part } = await api('POST', 'files/big', { name: file.name, size: file.size }), n = Math.ceil(file.size / part), bar = h('progress', { value: 0, max: n, 'aria-label': `Uploading ${file.name}` }), note = toast(`Uploading ${file.name}, ${size(file.size)}. Keep this page open.`, false, true);
   note.append(bar); sending++;
@@ -159,7 +159,7 @@ export const dragRow = (fold, r) => ({ draggable: 'true', ondragstart: e => e.da
 export const exportBtns = path => [['CSV, plain text', 'csv'], ['Excel', 'xlsx']].map(([label, as]) => h('a.btn', { href: `/api/admin/export/${path}${path.includes('?') ? '&' : '?'}as=${as}` }, `Export ${label}`));
 
 // ── Shell ─────────────────────────────────────────────────────
-const ICON = { bell: 'M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 21h4', play: 'M3 4h18v16H3zM10 8.500v7l6-3.500z', chat: 'M3 4h18v13H10l-5 4v-4H3zM8 9h8M8 13h5', calendar: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4', sync: 'M4 12a8 8 0 0114-5l2-2v6h-6l2-2a5 5 0 00-9 3M20 12a8 8 0 01-14 5l-2 2v-6h6l-2 2a5 5 0 009-3', home: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', form: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3', inbox: 'M3 13l3-9h12l3 9v7H3zM3 13h5l2 3h4l2-3h5', users: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-7 7-7s7 3 7 7M16 3a4 4 0 010 8M22 21c0-3-1.500-5.500-4-6.500', folder: 'M3 5h6l2 3h10v12H3z', card: 'M2 5h20v14H2zM2 10h20', chart: 'M4 20V10M10 20V4M16 20v-8M22 20H2',
+const ICON = { menu: 'M4 6h16M4 12h16M4 18h16', bell: 'M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 21h4', play: 'M3 4h18v16H3zM10 8.500v7l6-3.500z', chat: 'M3 4h18v13H10l-5 4v-4H3zM8 9h8M8 13h5', calendar: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4', sync: 'M4 12a8 8 0 0114-5l2-2v6h-6l2-2a5 5 0 00-9 3M20 12a8 8 0 01-14 5l-2 2v-6h6l-2 2a5 5 0 009-3', home: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', form: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3', inbox: 'M3 13l3-9h12l3 9v7H3zM3 13h5l2 3h4l2-3h5', users: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-7 7-7s7 3 7 7M16 3a4 4 0 010 8M22 21c0-3-1.500-5.500-4-6.500', folder: 'M3 5h6l2 3h10v12H3z', card: 'M2 5h20v14H2zM2 10h20', chart: 'M4 20V10M10 20V4M16 20v-8M22 20H2',
   pen: 'M4 20l1-5L16 4l4 4L9 19z', poll: 'M4 5h16M4 12h10M4 19h6', door: 'M5 21V3h14v18M3 21h18M15 12h.1', top: 'M3 4h18v16H3zM3 9h18', foot: 'M3 4h18v16H3zM3 15h18', plug: 'M9 3v6M15 3v6M6 9h12v3a6 6 0 01-12 0zM12 18v4', page: 'M6 2h8l5 5v15H6zM14 2v5h5', image: 'M3 4h18v16H3zM3 17l5-5 4 4 3-3 6 5M15 9h.1', code: 'M8 6l-6 6 6 6M16 6l6 6-6 6', mail: 'M2 5h20v14H2zM2 6l10 8L22 6', link: 'M10 14a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1M14 10a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1', flow: 'M3 3h6v6H3zM15 15h6v6h-6zM6 9v9h9', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6', box: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10' };
 function icon(name) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'icon'); p.setAttribute('d', ICON[name]); s.append(p); return s; }
 const NAV = [
@@ -243,7 +243,7 @@ export function show(head, actions, ...body) {
       h('button.btn.quiet', { type: 'button', onclick: help }, 'Help'), bellBtn, btn('Create', () => createNew(), '.primary'),
       h('details.user', null, h('summary', { 'aria-label': 'Your account' }, h('span.avatar', null, (me.name || me.email).slice(0, 2).toUpperCase())), h('div', null, h('p', null, h('strong', null, me.name || me.email), h('small', null, me.role === 'admin' ? 'Admin' : 'Team member')), h('a', { href: '#/profile' }, 'My profile'), isAdmin() && h('a', { href: '#/settings' }, 'Settings'), h('button', { type: 'button', onclick: act(async () => { await call('POST', '/api/logout'); signIn(); }) }, 'Sign out')))),
     h('nav.rail', { 'aria-label': 'Admin' }, groups.map(([name, items]) => [h('h2', null, name), items.map(([id, label, i]) => h('a', { href: '#/' + id, title: label, 'aria-current': id === here ? 'page' : null }, icon(i), h('span', null, label)))])),
-    h('nav.tabbar', { 'aria-label': 'Main pages' }, [['', 'Home', 'home'], ['submissions', 'Answers', 'inbox'], ['inbox', 'Inbox', 'chat'], ['bookings', 'Bookings', 'calendar']].map(([id, label, i]) => h('a', { href: '#/' + id, 'aria-current': id === here ? 'page' : null }, icon(i), h('span', null, label))), h('button', { type: 'button', onclick: () => frame.classList.toggle('small') }, icon('flow'), h('span', null, 'Menu'))),
+    h('nav.tabbar', { 'aria-label': 'Main pages' }, [['', 'Home', 'home'], ['submissions', 'Answers', 'inbox'], ['inbox', 'Inbox', 'chat'], ['bookings', 'Bookings', 'calendar']].map(([id, label, i]) => h('a', { href: '#/' + id, 'aria-current': id === here ? 'page' : null }, icon(i), h('span', null, label))), h('button', { type: 'button', 'aria-expanded': 'false', onclick: e => e.currentTarget.setAttribute('aria-expanded', String(frame.classList.toggle('small'))) }, icon('menu'), h('span', null, 'Menu'))),
     h('main.main', null, here !== '' && crumbs(path), h('div.head', null, h('h1', { tabindex: -1 }, title), h('div.row', null, actions)), body));
   app.replaceChildren(frame); ring().catch(() => {});
   app.querySelector('h1').focus({ preventScroll: true });
@@ -389,7 +389,7 @@ async function submissions(status = '') {
     rows = fold.rows = found; fold.paint(); paint();
   });
   for (const i of Object.values(el)) i.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
-  const save = as => btn(`Export ${as === 'xlsx' ? 'Excel' : 'CSV, plain text'}`, () => { const id = el.form.value || (forms.length === 1 && forms[0].id); if (!id) throw new Error('Choose a form to export first.'); download(`/api/admin/export/responses?form=${id}&as=${as}`); });
+  const save = as => btn(`Export ${as === 'xlsx' ? 'Excel' : 'CSV, plain text'}`, () => { const id = el.form.value || (forms.length === 1 && forms[0].id); const go = x => download(`/api/admin/export/responses?form=${x}&as=${as}`); if (id) return go(id); if (!forms.length) throw new Error('There is no form to export yet.'); const d = dialog('Which form?', h('div.stack', null, h('p.muted', null, 'Each form has its own questions, so each gets its own file.'), forms.map(x => btn(x.title, async () => { d.close(); await go(x.id); })))); });
   show('Submissions', [save('csv'), save('xlsx'), btn('Invite a client', () => invite(), '.primary')],
     h('div.filters', null, h('label', null, 'Search', el.q), h('label', null, 'Status', el.status), h('label', null, 'Type', el.kind), h('label', null, 'Form', el.form), h('label', null, 'Payment', el.paid), h('label', null, 'From', el.from), h('label', null, 'To', el.to)), fold.bar, bulk, out);
   await load();

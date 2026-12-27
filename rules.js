@@ -156,7 +156,7 @@ export function problems(def, data) {
   return out;
 }
 
-export function answerText(q, data, files = []) {
+function answerText(q, data, files = []) {
   const v = data[q.name];
   if (!answered(v)) return '';
   if (q.type === 'file') return v.map(id => files.find(f => f.id === id)?.name ?? 'Removed file').join(', ');

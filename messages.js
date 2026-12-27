@@ -14,7 +14,7 @@ export const thread = (list, us) => {
 };
 
 /** send(text, file ids) saves it; the box is only emptied once that worked. attach(file) uploads one and gives back { id, name }. */
-export function composer(send, attach, max) {
+function composer(send, attach, max) {
   const text = h('textarea', { id: 'msg', rows: 3, maxlength: 5000, onkeydown: e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) e.target.form.requestSubmit(); } }), list = h('div.filechips'), files = [];
   const draw = () => list.replaceChildren(...files.map(f => h('span.filechip', null, icon('clip'), h('span', null, f.name), h('button', { type: 'button', 'aria-label': `${t('Remove')} ${f.name}`, onclick: () => { files.splice(files.indexOf(f), 1); draw(); } }, '×'))));
   const pick = attach && h('input.vh', { type: 'file', id: 'msgfile', multiple: true, onchange: async () => {
@@ -74,7 +74,7 @@ export function live(base, list, us, max) {
 
 /** For visitors who are not signed in. What they send lands in the inbox as a new conversation. */
 let made = 0; // a page can hold several of these, and each box needs its own id
-export function contactForm(q) {
+function contactForm(q) {
   const id = `c${++made}-`;
   const input = (label, name, type, auto, required) => h('div.q', null, h('label', { for: id + name }, label), h('input', { id: id + name, name, type, autocomplete: auto, required })), err = h('p.err', { role: 'alert' });
   const box = h('form.contactform', { onsubmit: async e => {
@@ -102,5 +102,5 @@ export function bands(list, ctx) {
   return out;
 }
 /** A link to one of your forms, or the form itself. */
-export const formBlock = q => q.slug && h('div.q.block', null, q.label && h('h3', null, q.label), q.text && h('p.notetext', { style: 'margin-bottom:14px' }, q.text),
+const formBlock = q => q.slug && h('div.q.block', null, q.label && h('h3', null, q.label), q.text && h('p.notetext', { style: 'margin-bottom:14px' }, q.text),
   q.inside ? h('iframe', { src: page('f', q.slug), title: q.label || t('Form'), style: 'height:900px' }) : h('a.btn.primary', { href: page('f', q.slug) }, q.buttonLabel || t('Start')));
