@@ -1,10 +1,11 @@
 // The client's own area: sign in, forms, payments, files and details.
-import { h, api, toast, theme, size, when, fileUrl, trying, crumbs, inLines, icon, tool, modeOf, modeButton, dialog, fileLibrary, confirmBox, alertsButton, panel, kindOf } from './ui.js';
+import { h, api, framed, outOfFrame, toast, theme, size, when, fileUrl, trying, crumbs, inLines, icon, tool, modeOf, modeButton, dialog, fileLibrary, confirmBox, alertsButton, panel, kindOf } from './ui.js';
 import { live, content } from './messages.js';
 import { askTime, booking, placeOf, calendarLinks } from './book.js';
 import { DETAILS } from './blocks.js';
 import { shelves } from './shelf.js';
 import { ring } from './charts.js';
+import { assistantsPanel } from './assistants.js';
 import { headerBar, footerBar, brand } from './parts.js';
 import { t, setLang, lang } from './lang.js';
 import { API, key, page } from './site.js';
@@ -23,7 +24,7 @@ const title = text => h('header', null, h('h1', { tabindex: -1 }, text));
 function render(nav, actions, ...body) {
   const p = C.parts, menu = nav && h('button.btn.menu.tool', { type: 'button', 'aria-label': t('Menu'), 'aria-controls': 'pages', 'aria-expanded': 'false', onclick: () => menu.setAttribute('aria-expanded', nav.classList.toggle('open')) }, icon('menu'));
   const main = h('main', null, h('div.page', null, body));
-  app.replaceChildren(...[p.header && headerBar(p.header), h('div.top', null, menu, !p.header && h('div.brand', null, brand(C.def.design)), h('span.grow'), h('div.tools', null, actions, modeButton(C.def.design))), nav ? h('div.shell.dash', null, nav, main) : main, p.footer && footerBar(p.footer), nav?.bar].filter(Boolean));
+  app.replaceChildren(...[p.header && headerBar(p.header, { widgets: p.widgets }), h('div.top', null, menu, !p.header && h('div.brand', null, brand(C.def.design)), h('span.grow'), h('div.tools', null, actions, modeButton(C.def.design))), nav ? h('div.shell.dash', null, nav, main) : main, p.footer && footerBar(p.footer, { widgets: p.widgets }), nav?.bar].filter(Boolean));
   if (!trying) app.querySelector('h1')?.focus({ preventScroll: true }); // the builder keeps the cursor while you type
 }
 function form(heading, fields, label, send, ...more) {
@@ -152,7 +153,7 @@ async function home(quietly) {
     bookings: x => h('div.bookpage', null, h('section.card', null, h('h2', null, t('Pick a time')), booking({ url: '/api/portal/book', mine: coming, done: async () => { toast(t('Sent. You see it in the calendar.')); await home(true); } })), h('section.card', null, head(x || t('Your bookings')), coming.length ? h('ul.rows', null, coming.map(b => bookingRow(b, true))) : h('p.notetext', null, t('Nothing planned.')), late.length > 0 && [h('h3', { style: 'margin-top:26px' }, t('Earlier')), h('ul.rows', null, late.map(b => bookingRow(b)))])),
     payments: x => card(x || t('Your payments'), me.payments.map(p => h('li', null, h('span', null, opens('payments', me.payments, p, p.amount), h('small', null, [p.form, when(p.at)].filter(Boolean).join(', '))), payState(p))), t('No payments yet.')),
     files: x => h('section.card', null, head(x || t('Your files'), h('span', null, send, h('label.btn.primary', { for: 'sendfile' }, icon('up'), t('Send us files')))), fileShelf()),
-    profile: x => h('div.mydetails', null, h('section.card.idcard', null, h('span.initials', { 'aria-hidden': 'true' }, (me.name || me.email).slice(0, 2).toUpperCase()), h('div', null, h('h2', null, me.name || x || t('Your details')), h('p.muted', null, [about['Job title'], me.company].filter(Boolean).join(', ') || me.email)), h('div.complete', null, ring(Math.round(filled / (DETAILS.length + 3) * 100), 74, 6), h('small', null, t('Details filled in')))), details(), password()),
+    profile: x => h('div.mydetails', null, h('section.card.idcard', null, h('span.initials', { 'aria-hidden': 'true' }, (me.name || me.email).slice(0, 2).toUpperCase()), h('div', null, h('h2', null, me.name || x || t('Your details')), h('p.muted', null, [about['Job title'], me.company].filter(Boolean).join(', ') || me.email)), h('div.complete', null, ring(Math.round(filled / (DETAILS.length + 3) * 100), 74, 6), h('small', null, t('Details filled in')))), details(), password(), assistantsPanel('client')),
   };
   const ICONS = { dashboard: 'home', library: 'list', guides: 'play', forms: 'form', messages: 'chat', bookings: 'cal', payments: 'card', files: 'clip', profile: 'user' };
   const bye = async () => { try { await api('POST', '/api/portal/logout'); } catch { /* already signed out */ } L.stop(); L = null; onhashchange = null; document.title = C.def.design.brand; signIn(); };
@@ -191,4 +192,4 @@ async function start() { try {
   token ? choose(token) : await home();
 } catch (e) { app.replaceChildren(h('main', null, h('div.page', null, h('h1', null, e.message), h('div.go', null, h('button.btn.primary', { type: 'button', onclick: () => location.reload() }, t('Try again')))))); } }
 if (trying) window.tryAgain = start; // called after every change in the Portal Builder
-await start();
+if (framed) outOfFrame(); else await start();

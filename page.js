@@ -24,7 +24,7 @@ async function start() { try {
   // One main heading: the title, the first banner's heading, or the title for screen readers only
   const lead = !meta.showTitle && main.querySelector('.band > .bandin > .block:first-child > .banner > h3');
   if (lead) lead.replaceWith(h('h1', null, ...lead.childNodes)); else if (!meta.showTitle) main.prepend(h('h1.vh', null, p.title));
-  app.replaceChildren(...[p.header ? headerBar(p.header) : meta.header !== 'none' && h('div.top', null, h('div.brand', null, brand(p.design)), booking && h('span.grow'), booking && modeButton({})), main, p.footer && footerBar(p.footer)].filter(Boolean));
+  app.replaceChildren(...[p.header ? headerBar(p.header, { widgets: p.widgets }) : meta.header !== 'none' && h('div.top', null, h('div.brand', null, brand(p.design)), booking && h('span.grow'), booking && modeButton({})), main, p.footer && footerBar(p.footer, { widgets: p.widgets })].filter(Boolean));
   if (trying) scrollTo(0, at);
 } catch (e) {
   if (e.status !== 401) return message(e.message, h('button.btn.primary', { type: 'button', onclick: () => location.reload() }, t('Try again')));

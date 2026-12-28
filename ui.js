@@ -35,6 +35,9 @@ export const keep = (k, v) => { try { if (v) localStorage.setItem(k, v); else lo
 export const signedIn = () => Object.fromEntries([['x-session', kept('session')], ['x-client', kept('client')]].filter(x => x[1]));
 /** Set when this page is the preview inside a builder: the builder answers instead of the server. */
 export const trying = (() => { try { return key() === 'try' && window.parent !== window && !!window.parent.tryApi; } catch { return false; } })();
+/** True when another website shows this page inside itself. It could lay something over a button and steal the click, so pages with a sign-in do not open there. Forms may be shown on your own site. */
+export const framed = (() => { try { return window.top !== window.self && !window.top.document; } catch { return true; } })();
+export const outOfFrame = () => document.getElementById('app').replaceChildren(h('main', null, h('p', null, h('a', { href: location.href, target: '_blank', rel: 'noopener' }, t('Open this page in its own window')))));
 export async function api(method, url, body, file) {
   if (trying) return window.parent.tryApi(method, url, body, file);
   let res;

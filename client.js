@@ -29,7 +29,7 @@ let pending = {}, timer, saving, retry = 2000, saveLabel;
 
 let parts = {}; // the saved header and footer, if this form uses them
 const brand = d => !parts.header && h('div.brand', null, logo(d)), headLinks = d => !parts.header && h('nav', null, links(d.headerLinks));
-function render(...content) { app.replaceChildren(...[parts.header && headerBar(parts.header), ...content, parts.footer && footerBar(parts.footer)].filter(Boolean)); }
+function render(...content) { app.replaceChildren(...[parts.header && headerBar(parts.header, { widgets: parts.widgets }), ...content, parts.footer && footerBar(parts.footer, { widgets: parts.widgets })].filter(Boolean)); }
 function dress(x, design) {
   parts = x.parts; setLang(x.language); document.documentElement.lang = lang();
   theme(document.documentElement, design);
@@ -207,27 +207,30 @@ const suggested = new Set();
 function prefillBox() {
   if (!S.prefill || !open() || editing) return null;
   const run = () => {
-    const site = h('textarea', { id: 'pf-links', rows: 3, placeholder: 'https://example.com', maxlength: 2000 }), pick = h('input', { id: 'pf-files', type: 'file', multiple: true, accept: '.pdf,.docx,.txt,.md,.csv,.html,.png,.jpg,.jpeg,.webp' }), err = h('p.err', { role: 'alert' }), out = h('div', { 'aria-live': 'polite' });
+    const typed = S.def.sections.flatMap(s => s.questions).filter(q => q.type === 'url' || /website|linkedin/i.test(q.label)).map(q => S.data[q.name]).filter(v => /^https?:\/\/\S+$/.test(v ?? '')).slice(0, 4);
+    const site = h('textarea', { id: 'pf-links', rows: 2, placeholder: 'https://example.com', maxlength: 2000 }, typed.join('\n')), pick = h('input', { id: 'pf-files', type: 'file', multiple: true, accept: '.pdf,.docx,.pptx,.xlsx,.txt,.md,.csv,.html' + (S.prefill === 'ai' ? ',.png,.jpg,.jpeg,.webp' : '') }), words = h('textarea', { id: 'pf-text', rows: 3, maxlength: 60000 }), err = h('p.err', { role: 'alert' }), out = h('div', { 'aria-live': 'polite' });
     const find = h('button.btn.primary', { type: 'button', onclick: async () => {
       const links = site.value.split(/[\s,]+/).filter(Boolean); err.textContent = '';
-      if (!links.length && !pick.files.length) { err.textContent = t('Add a web address or a file first.'); return; }
+      if (!links.length && !pick.files.length && !words.value.trim() && !S.known && !Object.keys(S.data).length) { err.textContent = t('Add a web address, a file or some text first.'); return; }
       find.disabled = true; out.replaceChildren(h('p.notetext', { role: 'status' }, h('i.spin', { 'aria-hidden': 'true' }), t('Reading. This can take a minute.')));
       try {
         if (!await save()) throw new Error(t('Your latest answers have not saved yet. Check your connection and try again.'));
         const files = []; for (const f of pick.files) files.push((await api('POST', base + '/attach', null, f)).id);
-        const { answers: got, notes } = await api('POST', base + '/prefill', { links, files }); show(got, notes);
+        const { answers: got, from, notes } = await api('POST', base + '/prefill', { links, files, text: words.value.trim() }); show(got, from, notes);
       } catch (e) { out.replaceChildren(); err.textContent = e.message; } finally { find.disabled = false; }
     } }, t('Read and suggest answers'));
-    const show = (got, notes) => {
+    const show = (got, from, notes) => {
       const list = S.def.sections.flatMap(s => s.questions).filter(q => q.name in got), warn = notes.length > 0 && h('div.notice', null, notes.map(n => h('p', null, n)));
-      if (!list.length) return out.replaceChildren(...[warn, h('p.notetext', null, t('Nothing in there answers these questions. You can fill them in yourself.'))].filter(Boolean));
-      const boxes = list.map(q => h('label.choice.suggest', null, h('input', { type: 'checkbox', value: q.name, checked: true }), h('span', null, h('small', null, fill(q.label, S.data, S.client)), h('strong', null, [].concat(got[q.name]).join(', ')))));
-      const use = h('button.btn.primary', { type: 'button', onclick: () => { for (const i of boxes.map(b => b.querySelector('input')).filter(i => i.checked)) { change(i.value, got[i.value]); suggested.add(i.value); } d.close(); toast(t('Added. Look through each section and change what is not right.')); go(at); } }, t('Use the ticked answers'));
-      find.hidden = true; out.replaceChildren(...[warn, h('p', { style: 'margin:18px 0 12px;font-weight:600' }, t(list.length === 1 ? 'We found one answer' : 'We found {n} answers', { n: list.length })), h('div.choices', null, boxes), h('div.go', null, use)].filter(Boolean));
-      use.scrollIntoView({ block: 'nearest' });
+      if (!list.length) return out.replaceChildren(...[warn, h('p.notetext', null, t('We could not read enough to suggest anything. Try your website, a document with text in it, or paste a few lines about your business.'))].filter(Boolean));
+      const row = q => h('label.choice.suggest', null, h('input', { type: 'checkbox', value: q.name, checked: true }), h('span', null, h('small', null, fill(q.label, S.data, S.client)), h('strong', null, [].concat(got[q.name]).join(', ')), from[q.name] && h('small', null, t('From {place}', { place: from[q.name] }))));
+      const group = (title, about, qs) => { if (!qs.length) return null; const rows = qs.map(row), all = h('input', { type: 'checkbox', checked: true, onchange: () => { for (const r of rows) r.querySelector('input').checked = all.checked; } }), box = h('fieldset.found', null, h('legend', null, title), h('p.help', null, about), h('label.all', null, all, t('Use all of these')), h('div.choices', null, rows)); box.addEventListener('change', () => { const on = rows.filter(r => r.querySelector('input').checked).length; all.checked = on === rows.length; all.indeterminate = on > 0 && on < rows.length; }); return box; };
+      const sure = list.filter(q => from[q.name]), guess = list.filter(q => !from[q.name]), boxes = [group(t('Found ({n})', { n: sure.length }), t('Taken from what you gave us.'), sure), group(t('Best guess ({n})', { n: guess.length }), t('Worked out from the kind of business you are. Check these, and untick what does not fit.'), guess)].filter(Boolean);
+      const use = h('button.btn.primary', { type: 'button', onclick: () => { for (const i of boxes.flatMap(b => [...b.querySelectorAll('.suggest input:checked')])) { change(i.value, got[i.value]); suggested.add(i.value); } d.close(); toast(t('Added. Look through each section and change what is not right.')); go(at); } }, t('Use the ticked answers'));
+      ask.hidden = true; out.replaceChildren(...[warn, h('p', { style: 'margin:18px 0 12px;font-weight:600' }, t(list.length === 1 ? 'We have one answer for you' : 'We have {n} answers for you', { n: list.length })), ...boxes, h('div.go.stick', null, use)].filter(Boolean));
     };
-    const d = dialog(t('Fill this in for me'), h('div', null, h('p.notetext', null, t('Add your website or a file about your business. We read it and suggest answers. You decide which ones to use.')),
-      h('div.q', null, h('label', { for: 'pf-links' }, t('Web addresses, one per line')), site), h('div.q', null, h('label', { for: 'pf-files' }, t('Files')), h('p.help', null, t('A brochure, a profile or a price list. For LinkedIn, save your profile as a PDF and add it here.')), pick), S.prefill === 'ai' && h('p.help', { style: 'margin-top:14px' }, t('An AI assistant, Claude by Anthropic, reads what you add.')), err, h('div.go', null, find), out));
+    const ask = h('div', null, h('p.notetext', null, t('Add your website or a file about your business. We read it and suggest answers. You decide which ones to use.')), S.known && h('p.help', null, t('What you told us in earlier forms is used too.')),
+      h('div.q', null, h('label', { for: 'pf-links' }, t('Web addresses, one per line')), site), h('div.q', null, h('label', { for: 'pf-files' }, t('Files')), h('p.help', null, t('PDF, Word, PowerPoint, Excel or text. For LinkedIn: open your profile, choose More, then Save to PDF, and add that file.')), pick), h('div.q', null, h('label', { for: 'pf-text' }, t('Or paste text')), h('p.help', null, t('An email, notes, a price list or a copied profile.')), words), S.prefill === 'ai' && h('p.help', { style: 'margin-top:14px' }, t('An AI assistant, Claude by Anthropic, reads what you add.')), h('div.go', null, find));
+    const d = dialog(t('Fill this in for me'), h('div', null, ask, err, out));
   };
   return h('section.prefill.noprint', null, icon('spark'), h('div', null, h('strong', null, t('Short on time?')), h('p', null, t('Let us suggest answers from your website or files.'))), h('button.btn', { type: 'button', onclick: run }, t('Fill this in for me')));
 }

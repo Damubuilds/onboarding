@@ -1,6 +1,6 @@
 // Builders for the reusable parts: headers, footers, widgets, client portals and custom pages.
 import { h, toast, copy, FONTS, theme } from './ui.js';
-import { LOOKS, MODES, FIELDS, PAGE_BLOCKS, PORTAL_BLOCKS, PLACING, MEETS, portalPages } from './blocks.js';
+import { LOOKS, MODES, FIELDS, PAGE_BLOCKS, PORTAL_BLOCKS, BANNER_BLOCKS, PLACING, MEETS, portalPages } from './blocks.js';
 import { booking } from './book.js';
 import { bands } from './messages.js';
 import { WIDGETS, copyName, linesOf, stepOf, putIn, takeOut, zoneName } from './rules.js';
@@ -109,33 +109,46 @@ function library(it) {
   };
 }
 
+/** The two styles of a header or footer. page: makes the fields of the page style. */
+async function styled(def, draw, b, page) {
+  const [ws, forms, meetings] = await Promise.all([api('GET', 'parts/widget'), api('GET', 'forms'), api('GET', 'parts/meeting')]), box = h('div.stack');
+  const lists = { widgets: ws, forms: forms.filter(x => x.version && !x.archived), meetings, placing: PLACING }, ctx = { widgets: Object.fromEntries(ws.map(w => [w.id, w.def])), builder: true };
+  const paint = () => box.replaceChildren(...(def.style === 'banner' ? [h('p.muted', null, 'Text, pictures, video, embeds, forms and buttons, in the order you like. Put up to three on one line.'), blockEditor(def.blocks, BANNER_BLOCKS, lists, fn => { fn(); draw(); }), h('h2', null, 'Look'), h('div.grid2', null, b('background', 'Background', { type: 'color' }), b('colour', 'Text colour', { type: 'color' })), b('tall', 'Smallest height in pixels', { number: true, placeholder: 'Fits the content' }), b('picture', 'Picture behind it', { placeholder: 'https:// or upload' }), b.file('picture', 'Upload a picture', 'image/*', paint)] : page()).flat().filter(Boolean));
+  const pick = h('div.chips', { role: 'group', 'aria-label': 'Style' }, [['', 'Page style: logo, menu and links'], ['banner', 'Banner: your own content']].map(([v, x]) => h('button.chip', { type: 'button', 'aria-pressed': String(v === (def.style ?? '')), onclick: e => { def.style = v; if (v) def.blocks ??= [{ type: 'banner', label: settings.agency || 'Your heading', text: 'Write something helpful here.', wide: 'full', space: 'none' }]; for (const c of pick.children) c.setAttribute('aria-pressed', String(c === e.currentTarget)); paint(); draw(); } }, x)));
+  paint(); return { ctx, fields: [h('h2', null, 'Style'), pick, box] };
+}
+/** Links in a preview go nowhere. */
+const still0 = el => { el.addEventListener('click', e => e.target.closest('a') && e.preventDefault()); return el; };
 export const headers = library({ kind: 'header', hash: 'headers', title: 'Headers', noun: 'header', intro: 'Make a header once and use it on any form, page or portal.',
   tools: x => x.def.everywhere ? h('span.tag.live', null, 'On every page') : named(btn('Show everywhere', async () => { await api('POST', 'parts/header', { id: x.id, name: x.name, def: { ...x.def, everywhere: true } }); toast('This header is now on every form, page and portal'); await headers(); }, '.small'), x.name),
-  fresh: all => ({ everywhere: !all.some(x => x.def.everywhere), brand: settings.agency, logo: settings.logo || '', links: [], slots: { logo: 'left', menu: 'right', button: 'right' }, background: '#ffffff', colour: '#1b1b1a', height: 72, logoHeight: 44 }), thumb: x => headerBar(x.def),
-  editor({ def }, view) {
+  fresh: all => ({ everywhere: !all.some(x => x.def.everywhere), brand: settings.agency, logo: settings.logo || '', links: [], slots: { logo: 'left', menu: 'right', button: 'right' }, background: '#ffffff', colour: '#1b1b1a', height: 72, logoHeight: 44 }), thumb: x => headerBar(x.def, { builder: true }),
+  async editor({ def }, view) {
     def.links ??= []; def.slots ??= {};
-    let moving; const selects = {};
+    let moving, look = {}; const selects = {};
     const place = (k, slot) => { def.slots[k] = slot; selects[k].value = slot; draw(); };
     const draw = () => {
-      const bar = headerBar(def, (k, el) => h('div.part', { draggable: 'true', title: 'Drag to the left, centre or right', ondragstart: e => { moving = k; e.dataTransfer.setData('text/plain', k); } }, el ?? h('span.muted', null, ITEMS[k])));
+      if (def.style === 'banner') return view.replaceChildren(still0(headerBar(def, look)));
+      const bar = headerBar(def, look, (k, el) => h('div.part', { draggable: 'true', title: 'Drag to the left, centre or right', ondragstart: e => { moving = k; e.dataTransfer.setData('text/plain', k); } }, el ?? h('span.muted', null, ITEMS[k])));
       for (const slot of bar.querySelectorAll('.slot')) { slot.addEventListener('dragover', e => { if (moving) { e.preventDefault(); slot.classList.add('over'); } }); slot.addEventListener('dragleave', () => slot.classList.remove('over')); slot.addEventListener('drop', e => { e.preventDefault(); if (moving) place(moving, slot.dataset.slot); moving = null; }); }
       bar.addEventListener('click', e => e.target.closest('a') && e.preventDefault());
       view.replaceChildren(bar, h('p.muted', { style: 'margin-top:12px' }, 'Drag the logo, menu or button to the left, centre or right.'));
     };
     const b = binder(def, draw);
-    return { draw, fields: [b('everywhere', 'Show on every form, page and portal', { type: 'checkbox' }), h('small.muted', null, 'Live as soon as you save, no need to publish forms again. A form or page can still pick another header, or none, in its design settings.'), b('brand', 'Name, shown when there is no logo'), b('logo', 'Logo link', { placeholder: '/files/... or https://' }), b.file('logo', 'Upload a logo', 'image/*'), h('div.grid2', null, b('logoHeight', 'Logo height', { number: true }), b('height', 'Header height', { number: true }), b('background', 'Background', { type: 'color' }), b('colour', 'Text colour', { type: 'color' })),
+    const { ctx, fields } = await styled(def, draw, b, () => [b('brand', 'Name, shown when there is no logo'), b('logo', 'Logo link', { placeholder: '/files/... or https://' }), b.file('logo', 'Upload a logo', 'image/*'), h('div.grid2', null, b('logoHeight', 'Logo height', { number: true }), b('height', 'Header height', { number: true }), b('background', 'Background', { type: 'color' }), b('colour', 'Text colour', { type: 'color' })),
       h('h2', null, 'Positions'), h('div.grid3', null, Object.entries(ITEMS).map(([k, label]) => f(label, selects[k] = h('select', { value: def.slots[k] ?? 'left', onchange: e => place(k, e.target.value) }, options(Object.fromEntries(SLOTS.map(s => [s, { left: 'Left', center: 'Centre', right: 'Right' }[s]]))))))),
-      h('h2', null, 'Menu'), rowList(def.links, linkRow(draw), draw, 'Menu item', () => ({ label: '', url: '' })), h('h2', null, 'Button'), h('div.grid2', null, b('buttonLabel', 'Button text'), b('buttonUrl', 'Button link', { placeholder: 'https://' }))] };
+      h('h2', null, 'Menu'), rowList(def.links, linkRow(draw), draw, 'Menu item', () => ({ label: '', url: '' })), h('h2', null, 'Button'), h('div.grid2', null, b('buttonLabel', 'Button text'), b('buttonUrl', 'Button link', { placeholder: 'https://' }))]);
+    look = ctx; return { draw, fields: [b('everywhere', 'Show on every form, page and portal', { type: 'checkbox' }), h('small.muted', null, 'Live as soon as you save, no need to publish forms again. A form or page can still pick another header, or none, in its design settings.'), fields] };
   } });
 
 export const footers = library({ kind: 'footer', hash: 'footers', title: 'Footers', noun: 'footer', intro: 'Columns, contact details, social links and copyright, reused wherever you need them.',
   tools: x => x.def.everywhere ? h('span.tag.live', null, 'On every page') : named(btn('Show everywhere', async () => { await api('POST', 'parts/footer', { id: x.id, name: x.name, def: { ...x.def, everywhere: true } }); toast('This footer is now on every form, page and portal'); await footers(); }, '.small'), x.name),
-  fresh: all => ({ everywhere: !all.some(x => x.def.everywhere), columns: [{ title: 'About', text: '', links: [] }], contact: { title: 'Contact', email: settings.supportEmail ?? '' }, social: {}, copyright: `© {year} ${settings.agency || ''}`.trim(), background: '#1b1b1a', colour: '#ffffff' }), thumb: x => footerBar(x.def),
-  editor({ def }, view) {
+  fresh: all => ({ everywhere: !all.some(x => x.def.everywhere), columns: [{ title: 'About', text: '', links: [] }], contact: { title: 'Contact', email: settings.supportEmail ?? '' }, social: {}, copyright: `© {year} ${settings.agency || ''}`.trim(), background: '#1b1b1a', colour: '#ffffff' }), thumb: x => footerBar(x.def, { builder: true }),
+  async editor({ def }, view) {
     def.columns ??= []; def.contact ??= {}; def.social ??= {};
-    const draw = () => view.replaceChildren(footerBar(def)), b = binder(def, draw), c = binder(def.contact, draw), s = binder(def.social, draw);
-    return { draw, fields: [b('everywhere', 'Show on every form, page and portal', { type: 'checkbox' }), h('div.grid2', null, b('background', 'Background', { type: 'color' }), b('colour', 'Text colour', { type: 'color' })), h('h2', null, 'Columns'), rowList(def.columns, x => { x.links ??= []; const k = binder(x, draw); return h('div.stack', null, k('title', 'Heading'), k('text', 'Text', { rows: 2 }), rowList(x.links, linkRow(draw), draw, 'Link', () => ({ label: '', url: '' }))); }, draw, 'Column', () => ({ title: '', text: '', links: [] })),
-      h('h2', null, 'Contact'), c('title', 'Heading'), c('address', 'Address', { rows: 2 }), h('div.grid2', null, c('phone', 'Phone'), c('email', 'Email')), h('h2', null, 'Social links'), h('div.grid2', null, SOCIAL.map(x => s(x, x, { placeholder: 'https://' }))), b('copyright', 'Copyright', { hint: '{year} becomes the current year.' })] };
+    let look = {}; const draw = () => view.replaceChildren(still0(footerBar(def, look))), b = binder(def, draw), c = binder(def.contact, draw), s = binder(def.social, draw);
+    const { ctx, fields } = await styled(def, draw, b, () => [h('div.grid2', null, b('background', 'Background', { type: 'color' }), b('colour', 'Text colour', { type: 'color' })), h('h2', null, 'Columns'), rowList(def.columns, x => { x.links ??= []; const k = binder(x, draw); return h('div.stack', null, k('title', 'Heading'), k('text', 'Text', { rows: 2 }), rowList(x.links, linkRow(draw), draw, 'Link', () => ({ label: '', url: '' }))); }, draw, 'Column', () => ({ title: '', text: '', links: [] })),
+      h('h2', null, 'Contact'), c('title', 'Heading'), c('address', 'Address', { rows: 2 }), h('div.grid2', null, c('phone', 'Phone'), c('email', 'Email')), h('h2', null, 'Social links'), h('div.grid2', null, SOCIAL.map(x => s(x, x, { placeholder: 'https://' }))), b('copyright', 'Copyright', { hint: '{year} becomes the current year.' })]);
+    look = ctx; return { draw, fields: [b('everywhere', 'Show on every form, page and portal', { type: 'checkbox' }), fields] };
   } });
 
 const ACCEPT = { mp4: 'video/mp4', mp3: 'audio/mpeg', pdf: '.pdf' };

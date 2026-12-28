@@ -30,6 +30,8 @@ export { CONTENT };
 export const PLACES = { dashboard: 'Dashboard: what to do next, numbers and news', library: 'Library: visual onboard cards and the list of forms', guides: 'Visual onboards, as cards', forms: 'Forms and surveys, as a list', messages: 'Messages with you', bookings: 'Their bookings, with a way to ask for one', payments: 'Their payments', files: 'Their files, with upload', profile: 'Their details and password' };
 export const PORTAL_BLOCKS = { ...PLACES, ...CONTENT, form: 'Link to a form', booking: 'Book a time, with your free times' };
 export const PAGE_BLOCKS = { ...CONTENT, form: 'Form', contact: 'Message form', booking: 'Book a time, with your free times' };
+/** What a header or footer in banner style can hold. */
+export const BANNER_BLOCKS = { ...CONTENT, form: 'Form', booking: 'Book a time, with your free times' };
 /** People beside the host of a visual onboard. */
 export const GUESTS = { '': 'Guest host', featured: 'Featured' };
 /** What clients can tell about themselves under My details: [key, label, input type, autocomplete]. Kept with the contact under these names. */

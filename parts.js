@@ -2,6 +2,7 @@
 import { h, safeUrl } from './ui.js';
 import { t } from './lang.js';
 import { page, sandbox } from './site.js';
+import { bands } from './messages.js';
 
 export const SOCIAL = ['Instagram', 'Facebook', 'X', 'LinkedIn', 'YouTube', 'TikTok', 'Pinterest', 'WhatsApp'];
 /** /p/name, /f/name, /c/name and /portal are this site's own pages; anything else must be https, mail or phone. */
@@ -14,7 +15,14 @@ const hex = c => /^#[0-9a-f]{6}$/i.test(c ?? '') ? c : '';
 
 export const SLOTS = ['left', 'center', 'right'];
 export const ITEMS = { logo: 'Logo', menu: 'Menu', button: 'Button' };
-export function headerBar(d, wrap = (_, el) => el) {
+/** A header or footer that is a banner: your own blocks, across the screen. ctx: { widgets, builder }. */
+function bannerBar(tag, d, ctx) {
+  if (globalThis.frameElement?.closest('.sitebanner')) return null; // a page of yours shown inside a banner does not show that banner again
+  const ink = hex(d.colour) || (tag === 'header' ? '#1b1b1a' : '#ffffff'), back = hex(d.background) || (tag === 'header' ? '#ffffff' : '#1b1b1a'), picture = safeUrl(d.picture);
+  return h(`${tag}.sitebanner`, { style: `--band:${back};--ink:${ink};--muted:color-mix(in srgb,${ink} 78%,${back});min-height:${Math.min(900, Math.max(0, Number(d.tall) || 0))}px${picture ? `;background-image:linear-gradient(color-mix(in srgb,${back} 55%,transparent) 0 0),url("${picture.replace(/["\\]/g, encodeURIComponent)}")` : ''}` }, bands(d.blocks ?? [], ctx));
+}
+export function headerBar(d, ctx = {}, wrap = (_, el) => el) {
+  if (d.style === 'banner') return bannerBar('header', d, ctx);
   const item = {
     logo: () => h('div.brand', { style: `--logo:${Math.min(160, Math.max(20, Number(d.logoHeight) || 44))}px` }, brand(d)),
     menu: () => { const l = links(d.links); return l.length > 0 && h('nav', { 'aria-label': d.brand || 'Site' }, l); },
@@ -24,7 +32,8 @@ export function headerBar(d, wrap = (_, el) => el) {
   return h('header.sitehead', { style: `background:${hex(d.background) || '#ffffff'};color:${hex(d.colour) || '#1b1b1a'};min-height:${Math.min(300, Math.max(40, Number(d.height) || 72))}px` },
     SLOTS.map(slot => h(`div.slot.${slot}`, { 'data-slot': slot }, Object.keys(ITEMS).filter(k => at[k] === slot).map(k => wrap(k, item[k]() || null)))));
 }
-export function footerBar(d) {
+export function footerBar(d, ctx = {}) {
+  if (d.style === 'banner') return bannerBar('footer', d, ctx);
   const c = d.contact ?? {}, social = links(SOCIAL.map(s => ({ label: s, url: d.social?.[s] })));
   return h('footer.sitefoot', { style: `background:${hex(d.background) || '#1b1b1a'};color:${hex(d.colour) || '#ffffff'}` },
     h('div.columns', null, (d.columns ?? []).map(x => h('div', null, x.title && h('h3', null, x.title), x.text && h('p', null, x.text), links(x.links).map(a => h('p', null, a)))),
